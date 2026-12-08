@@ -1,0 +1,79 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    mainClass = 'com.floatcontrol.desktop.FloatControlDesktopApp'
+}
+
+dependencies {
+    implementation project(':shared')
+    testImplementation 'junit:junit:4.13.2'
+}
+
+jar {
+    manifest {
+        attributes(
+            'Main-Class': 'com.floatcontrol.desktop.FloatControlDesktopApp',
+            'Implementation-Title': 'FloatControl',
+            'Implementation-Version': '1.0.0',
+            'Implementation-Vendor': 'FloatControl'
+        )
+    }
+}
+
+tasks.register('generateWindowsIcon', JavaExec) {
+    dependsOn tasks.named('classes')
+    group = 'build'
+    description = 'Generates FloatControl.ico for Windows jpackage packaging'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.floatcontrol.desktop.ui.AppIcon'
+    args = [layout.buildDirectory.file('packaging/FloatControl.ico').get().asFile.absolutePath]
+}
+
+tasks.register('preparePackageInput', Copy) {
+    dependsOn tasks.named('jar'), tasks.named('generateWindowsIcon')
+    from(tasks.named('jar').get().archiveFile)
+    from(project(':shared').tasks.named('jar').get().archiveFile)
+    into layout.buildDirectory.dir('jpackage-input')
+}
+
+tasks.register('packageWindowsApp', Exec) {
+    dependsOn tasks.named('preparePackageInput')
+    group = 'distribution'
+    description = 'Packages FloatControl as a self-contained Windows app-image with FloatControl.exe'
+
+    def inputDir = layout.buildDirectory.dir('jpackage-input').get().asFile
+    def outDir = layout.buildDirectory.dir('jpackage').get().asFile
+    def iconFile = layout.buildDirectory.file('packaging/FloatControl.ico').get().asFile
+    def mainJarName = tasks.named('jar').get().archiveFileName.get()
+    def jpackageExe = "${System.getProperty('java.home')}\\bin\\jpackage.exe"
+
+    doFirst {
+        def targetAppDir = new File(outDir, 'FloatControl')
+        if (targetAppDir.exists()) {
+            targetAppDir.deleteDir()
+        }
+        outDir.mkdirs()
+    }
+
+    commandLine(
+        jpackageExe,
+        '--type', 'app-image',
+        '--name', 'FloatControl',
+        '--app-version', '1.0.0',
+        '--vendor', 'FloatControl',
+        '--description', 'FloatControl Gaming Utility & Input Diagnostics',
+        '--input', inputDir.absolutePath,
+        '--dest', outDir.absolutePath,
+        '--main-jar', mainJarName,
+        '--main-class', 'com.floatcontrol.desktop.FloatControlDesktopApp',
+        '--icon', iconFile.absolutePath
+    )
+}

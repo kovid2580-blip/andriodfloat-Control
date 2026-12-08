@@ -1,0 +1,295 @@
+package com.floatcontrol.desktop.ui;
+
+import com.floatcontrol.desktop.security.DesktopConfigStore;
+import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.timers.AutomationTimerCalculator;
+
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.awt.Point;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+
+/**
+ * Compact, draggable, non-focus-stealing always-on-top Windows floating controller.
+ */
+public final class DesktopFloatingController extends JFrame {
+
+    public interface Actions {
+        void onToggleStartStop();
+
+        void onEmergencyStop();
+
+        void onOpenDashboard();
+
+        void onHideFloating();
+    }
+
+    private final DesktopConfigStore configStore;
+    private final Actions actions;
+
+    private final StatusDotPanel statusDot;
+    private final JLabel lblStatusBadge;
+    private final JLabel lblModeBadge;
+    private final JLabel lblRunningTimer;
+    private final JLabel lblNextAction;
+    private final JButton btnStartStop;
+    private final JButton btnEmergencyStop;
+    private final JButton btnDashboard;
+    private final JButton btnHide;
+
+    private Point dragOffset;
+
+    public DesktopFloatingController(DesktopConfigStore configStore, Actions actions) {
+        this.configStore = configStore;
+        this.actions = actions;
+
+        setTitle("FloatControl Pill");
+        setUndecorated(true);
+        setAlwaysOnTop(true);
+        setFocusableWindowState(false);
+        setResizable(false);
+        setType(Type.UTILITY);
+        setIconImages(AppIcon.createWindowIcons());
+        getContentPane().setBackground(ThemePalette.BG_SURFACE);
+
+        JPanel root = new JPanel(new BorderLayout(0, 6));
+        root.setBackground(ThemePalette.BG_SURFACE);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
+                BorderFactory.createEmptyBorder(8, 10, 8, 10)
+        ));
+
+        // Header row
+        JPanel header = new JPanel(new BorderLayout(6, 0));
+        header.setOpaque(false);
+
+        JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        leftHeader.setOpaque(false);
+        statusDot = new StatusDotPanel();
+        JLabel lblTitle = new JLabel("FloatControl");
+        lblTitle.setForeground(ThemePalette.TEXT_PRIMARY);
+        lblTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        lblStatusBadge = new JLabel("STOPPED");
+        lblStatusBadge.setForeground(ThemePalette.TEXT_SECONDARY);
+        lblStatusBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
+        lblModeBadge = new JLabel("BOUNCE");
+        lblModeBadge.setForeground(ThemePalette.ACCENT_PRIMARY);
+        lblModeBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
+        leftHeader.add(statusDot);
+        leftHeader.add(lblTitle);
+        leftHeader.add(lblStatusBadge);
+        leftHeader.add(lblModeBadge);
+
+        JLabel lblGrip = new JLabel(":::");
+        lblGrip.setForeground(ThemePalette.TEXT_MUTED);
+        lblGrip.setFont(new Font(Font.MONOSPACED, Font.BOLD, 11));
+        header.add(leftHeader, BorderLayout.WEST);
+        header.add(lblGrip, BorderLayout.EAST);
+
+        // Two-column timer readout
+        JPanel timerBox = new JPanel(new GridLayout(1, 2, 12, 0));
+        timerBox.setBackground(ThemePalette.BG_ELEVATED);
+        timerBox.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)
+        ));
+
+        JPanel runCol = new JPanel(new BorderLayout(0, 1));
+        runCol.setOpaque(false);
+        JLabel lblRunTitle = new JLabel("RUNNING");
+        lblRunTitle.setForeground(ThemePalette.TEXT_MUTED);
+        lblRunTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 9));
+        lblRunningTimer = new JLabel("00:00:00");
+        lblRunningTimer.setForeground(ThemePalette.TEXT_PRIMARY);
+        lblRunningTimer.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
+        runCol.add(lblRunTitle, BorderLayout.NORTH);
+        runCol.add(lblRunningTimer, BorderLayout.SOUTH);
+
+        JPanel nextCol = new JPanel(new BorderLayout(0, 1));
+        nextCol.setOpaque(false);
+        JLabel lblNextTitle = new JLabel("NEXT ACTION", SwingConstants.RIGHT);
+        lblNextTitle.setForeground(ThemePalette.TEXT_MUTED);
+        lblNextTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 9));
+        lblNextAction = new JLabel("STOPPED", SwingConstants.RIGHT);
+        lblNextAction.setForeground(ThemePalette.TEXT_SECONDARY);
+        lblNextAction.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
+        nextCol.add(lblNextTitle, BorderLayout.NORTH);
+        nextCol.add(lblNextAction, BorderLayout.SOUTH);
+
+        timerBox.add(runCol);
+        timerBox.add(nextCol);
+
+        // Controls row
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        controls.setOpaque(false);
+        btnStartStop = makePillButton("Start", ThemePalette.ACCENT_PRIMARY, ThemePalette.TEXT_PRIMARY);
+        btnEmergencyStop = makePillButton("E-STOP", ThemePalette.ACCENT_RED_BG, ThemePalette.ACCENT_RED);
+        btnDashboard = makePillButton("Dash", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+        btnHide = makePillButton("Hide", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_SECONDARY);
+
+        btnStartStop.addActionListener(e -> {
+            if (actions != null) {
+                actions.onToggleStartStop();
+            }
+        });
+        btnEmergencyStop.addActionListener(e -> {
+            if (actions != null) {
+                actions.onEmergencyStop();
+            }
+        });
+        btnDashboard.addActionListener(e -> {
+            if (actions != null) {
+                actions.onOpenDashboard();
+            }
+        });
+        btnHide.addActionListener(e -> {
+            if (actions != null) {
+                actions.onHideFloating();
+            }
+        });
+
+        controls.add(btnStartStop);
+        controls.add(btnEmergencyStop);
+        controls.add(btnDashboard);
+        controls.add(btnHide);
+
+        root.add(header, BorderLayout.NORTH);
+        root.add(timerBox, BorderLayout.CENTER);
+        root.add(controls, BorderLayout.SOUTH);
+        setContentPane(root);
+        pack();
+
+        int savedX = configStore.getFloatingX();
+        int savedY = configStore.getFloatingY();
+        if (savedX >= -8000 && savedY >= -8000 && (savedX != -1 || savedY != -1)) {
+            setLocation(savedX, savedY);
+        } else {
+            setLocation(24, 60);
+        }
+
+        attachDragSupport(root);
+        attachDragSupport(header);
+        attachDragSupport(timerBox);
+    }
+
+    public void updateState(AutomationTimerCalculator.StatusSnapshot snapshot, int configuredMode) {
+        int displayMode = (snapshot != null && snapshot.running) ? snapshot.activeMode : configuredMode;
+        if (displayMode == FloatControlConfig.MODE_KEEP_AWAKE) {
+            lblModeBadge.setText("AWAKE");
+        } else {
+            lblModeBadge.setText("BOUNCE");
+        }
+
+        if (snapshot != null && snapshot.running) {
+            statusDot.setDotColor(ThemePalette.ACCENT_GREEN);
+            lblStatusBadge.setText("ACTIVE");
+            lblStatusBadge.setForeground(ThemePalette.ACCENT_GREEN);
+            btnStartStop.setText("Stop");
+            btnStartStop.setBackground(ThemePalette.BG_ELEVATED);
+
+            lblRunningTimer.setText(snapshot.getFormattedRunningTime());
+            String next = snapshot.getFormattedNextAction();
+            lblNextAction.setText(next);
+            lblNextAction.setForeground(AutomationTimerCalculator.STATE_EXECUTING.equals(next)
+                    ? ThemePalette.ACCENT_PRIMARY
+                    : ThemePalette.ACCENT_GREEN);
+        } else {
+            statusDot.setDotColor(ThemePalette.ACCENT_RED);
+            lblStatusBadge.setText("STOPPED");
+            lblStatusBadge.setForeground(ThemePalette.TEXT_SECONDARY);
+            btnStartStop.setText("Start");
+            btnStartStop.setBackground(ThemePalette.ACCENT_PRIMARY);
+
+            lblRunningTimer.setText("00:00:00");
+            lblNextAction.setText("STOPPED");
+            lblNextAction.setForeground(ThemePalette.TEXT_MUTED);
+        }
+    }
+
+    private void attachDragSupport(JPanel panel) {
+        panel.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+        panel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                dragOffset = e.getPoint();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (dragOffset != null) {
+                    Point loc = getLocation();
+                    configStore.saveFloatingPosition(loc.x, loc.y);
+                    dragOffset = null;
+                }
+            }
+        });
+        panel.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (dragOffset != null) {
+                    Point loc = getLocation();
+                    setLocation(loc.x + e.getX() - dragOffset.x, loc.y + e.getY() - dragOffset.y);
+                }
+            }
+        });
+    }
+
+    private static JButton makePillButton(String text, Color bg, Color fg) {
+        JButton btn = new JButton(text);
+        btn.setFocusable(false);
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        btn.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
+                BorderFactory.createEmptyBorder(4, 9, 4, 9)
+        ));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return btn;
+    }
+
+    private static final class StatusDotPanel extends JPanel {
+        private Color dotColor = ThemePalette.ACCENT_RED;
+
+        StatusDotPanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(10, 10));
+        }
+
+        void setDotColor(Color color) {
+            this.dotColor = color;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(dotColor);
+            g2.fillOval(1, 1, 8, 8);
+            g2.setColor(ThemePalette.BORDER_SUBTLE);
+            g2.setStroke(new BasicStroke(1f));
+            g2.drawOval(1, 1, 8, 8);
+            g2.dispose();
+        }
+    }
+}

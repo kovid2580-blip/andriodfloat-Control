@@ -1,103 +1,119 @@
 # FloatControl
 
-A lightweight, native Java Android floating automation controller built for **Roblox gamers** (Mode 1: Avatar Move + Jump loop) and **software developers** who want a subtle moving-cursor / keep-awake helper (Mode 2: Screen Keep-Awake + Micro-Movement).
+**FloatControl** is a lightweight gaming utility and input diagnostics product for **Android smartphones (API 26–35)** and **Windows desktops/laptops (Java 17+)**.
 
-> **Target SDK:** Android API 26–35 (Android 8.0 to Android 15) · **Language:** Java · **Release APK:** ~49 KB (R8 + resource shrinking, zero third-party dependencies, no `INTERNET` permission).
+> *"FloatControl is a lightweight gaming utility for input diagnostics, movement testing, responsiveness analysis, performance monitoring, and configurable input automation in permitted environments."*
 
----
-
-## Use Cases
-
-### 1. Mode 1 — Gamer Avatar Controller (Roblox / Mobile Games)
-Designed for keeping an avatar active with simple, visible, user-placed touch targets:
-- Place two draggable target markers (`MOVE` and `JUMP`) directly over your game's controls and tap **Save**.
-- Every **60 seconds**:
-  1. Dispatches a **MOVE** swipe from `(x1, y1)` to `(x1, max(0, y1 - 150))` over **500 ms**.
-  2. Waits **150 ms**.
-  3. Dispatches a **JUMP** tap at `(x2, y2)` over **50 ms**.
-- **Auto-Stop Safety:** Monitors `TYPE_WINDOW_STATE_CHANGED` and immediately halts if the foreground app changes away from your configured game package (or auto-detected game), if the Accessibility Service disconnects, or if Emergency Stop / Stop is pressed.
-
-### 2. Mode 2 — Screen Keep-Awake / Micro-Movement (Developers)
-Designed for developers testing or keeping a screen awake during builds, dashboards, or active sessions:
-- Applies `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` on the visible floating controller window.
-- Dispatches a best-effort **10 ms** micro-tap at `(5, 5)` every **30 seconds** with zero overlapping gestures.
-- **Honest Platform Limitations:** `FLAG_KEEP_SCREEN_ON` prevents screen timeout only while the overlay window is visible and active; it does not disable Android Doze or guarantee unrestricted background execution. A 10 ms micro-tap at `(5, 5)` may be ignored by some OEMs or foreground apps.
+Both the Android APK and Windows desktop application are native builds of the same FloatControl product powered by a single pure-Java `:shared` core inside one unified repository.
 
 ---
 
-## Key Features
-
-- **Compact Draggable Floating Pill (`WindowManager`):**
-  - Uses `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE` so it never steals keyboard focus or blocks unrelated touches on the underlying app.
-  - Displays live two-column **`RUNNING` (`HH:MM:SS`)** session timer (using `SystemClock.elapsedRealtime()`) and **`NEXT ACTION`** countdown (`42s`, `EXECUTING`, or `STOPPED`) derived directly from the active scheduler deadline.
-  - Includes **Start/Stop**, **Targets/Save**, **E-STOP**, and **Close** controls.
-- **Emergency Stop (No PIN Required):**
-  - Accessible at all times from the floating pill (`E-STOP`), `MainActivity` (`EMERGENCY STOP AUTOMATION`), and the persistent foreground notification (`Emergency Stop`).
-  - Idempotently cancels all pending `Handler` callbacks, stops `GamerController` and `KeepAwakeController`, clears active session state, cancels countdown timers, and updates UI immediately.
-- **Security & Privacy Dashboard (`MainActivity`):**
-  - Live status checks for **Accessibility Service**, **Overlay Permission**, **Local Storage** (`MODE_PRIVATE`), **Network Access** (verifies no `INTERNET` permission is declared), and **Automation Status** (`Active`/`Inactive`, mode, live session duration).
-  - Zero analytics, telemetry, ads, or network tracking.
-- **Optional PIN Protection:**
-  - 4–8 digit numeric PIN with setup confirmation, configurable inactivity lock timeout (`Immediate`, `30s`, `1m`, `5m`, `15m`), and increasing failed-attempt lockout delays (`5s`, `15s`, `30s`, `60s`).
-  - Never stores plaintext PINs: uses a 16-byte `SecureRandom` salt + `PBKDF2WithHmacSHA256` (100,000 iterations) wrapped with an Android Keystore AES-256-GCM key (`FloatControlPinKey`), verified in constant time.
-  - **PIN Recovery (No Backdoors):** To reset a forgotten PIN, clear app data via **Android Settings > Apps > FloatControl > Storage & cache > Clear storage** (or uninstall/reinstall) and reconfigure.
-
----
-
-## Project Structure
+## Unified Repository Architecture
 
 ```text
-app/src/main/
-├── AndroidManifest.xml
-├── java/com/floatcontrol/
-│   ├── MainActivity.java
-│   ├── automation/
-│   │   ├── AutomationTimer.java
-│   │   ├── GamerController.java
-│   │   └── KeepAwakeController.java
-│   ├── overlay/
-│   │   ├── FloatingController.java
-│   │   ├── OverlayWindowManager.java
-│   │   └── TargetMarker.java
-│   ├── security/
-│   │   └── PinManager.java
-│   ├── service/
-│   │   ├── GameAccessibilityService.java
-│   │   └── OverlayService.java
-│   ├── storage/
-│   │   └── PreferenceManager.java
-│   └── utils/
-│       ├── DeviceUtils.java
-│       └── PermissionHelper.java
-└── res/
-    ├── drawable/
-    ├── layout/
-    ├── values/
-    └── xml/accessibility_service_config.xml
+FloatControl/
+├── shared/                      # Pure Java 17 core (zero Android/AWT dependencies)
+│   ├── configuration/           # FloatControlConfig (modes, defaults, branding)
+│   ├── diagnostics/             # InputDiagnosticsTracker, FramePerformanceTracker, ReportFormatter
+│   ├── movement/                # MovementBounds (multi-monitor aware), RandomBounceEngine
+│   ├── security/                # PinCryptoPolicy (PBKDF2WithHmacSHA256, constant-time compare, lockout)
+│   ├── timers/                  # TimeSource, AutomationTimerCalculator (HH:MM:SS + deadline countdown)
+│   └── validation/              # InputValidator (coordinates, speed, randomness, margin, PIN format)
+│
+├── app/                         # Native Android application (Java, API 26–35, R8 + resource shrinking)
+│   ├── automation/              # GamerController, KeepAwakeController, RandomBounceController, AutomationTimer
+│   ├── overlay/                 # FloatingController, TargetMarker, OverlayWindowManager
+│   ├── security/                # PinManager (Android Keystore AES-256-GCM + SharedPreferences)
+│   ├── service/                 # OverlayService (foreground specialUse), GameAccessibilityService
+│   ├── storage/                 # PreferenceManager (MODE_PRIVATE)
+│   └── utils/                   # PermissionHelper, DeviceUtils
+│
+└── desktop/                     # Native Windows desktop application (Java 17 Swing + Robot + DPAPI)
+    ├── automation/              # DesktopAutomationService (Robot cursor movement + Keep-Awake)
+    ├── diagnostics/             # DesktopDiagnosticsService (Mouse pad, OS-to-Swing delay, UI FPS)
+    ├── security/                # DesktopConfigStore, WindowsPinManager (Windows DPAPI CurrentUser)
+    ├── ui/                      # MainDashboardFrame, DesktopFloatingController, DesktopTrayManager, AppIcon
+    └── windows/                 # MouseAdapter, WindowsDisplayMonitor, WindowsDpapiProtector, WindowsPlatformInfo
 ```
 
 ---
 
-## Build, Test & Install
+## Feature Comparison
 
-Requirements: JDK 17 and Android SDK (Platform 35 / Build Tools 35).
-
-```bash
-# Run JVM unit tests and build Debug + Release APKs
-./gradlew clean test assembleDebug assembleRelease lintDebug
-
-# Install Debug APK on a connected Android device/emulator (API 26–35)
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-> Release APK (`app/build/outputs/apk/release/app-release-unsigned.apk`) is minified with R8 and resource shrinking enabled; sign it with `apksigner` using your release keystore before installing.
+| Feature | Android (`:app`) | Windows (`:desktop`) |
+| --- | --- | --- |
+| **Random Bounce Mode** | Short controlled `AccessibilityService` swipe strokes (`220 ms` + `40 ms` pause) | Smooth `java.awt.Robot` cursor movement across single or multi-monitor virtual desktop |
+| **Gamer Avatar Mode** | 60s `MOVE` swipe (`-150 px Y`) + `150 ms` + `JUMP` tap with draggable targets | N/A (Android touch-target workflow) |
+| **Keep-Awake / Micro-Cursor** | `FLAG_KEEP_SCREEN_ON` + best-effort `(5, 5)` `10 ms` tap every 30s | 1-px cursor micro-nudge every 30s |
+| **Floating Controller** | `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE` draggable pill | Always-on-top undecorated `JFrame` (`setFocusableWindowState(false)`) |
+| **Session Timer** | Monotonic `SystemClock.elapsedRealtime()` (`HH:MM:SS`) | Monotonic `System.nanoTime()` (`HH:MM:SS`) |
+| **Next Action Countdown** | Derived from scheduled deadline (`<N>s`, `EXECUTING`, `STOPPED`) | Derived from scheduled deadline (`<N>s`, `EXECUTING`, `STOPPED`) |
+| **Input & Frame Diagnostics** | Touch test pad + OS-to-app dispatch delay + `Choreographer` UI FPS + local report | Mouse test pad + OS-to-Swing dispatch delay + Swing UI FPS/history + local report |
+| **PIN Protection** | 4–8 digit PIN, random salt + PBKDF2 + Android Keystore AES-256-GCM | 4–8 digit PIN, random salt + PBKDF2 + Windows DPAPI (`CurrentUser`) |
+| **Emergency Stop (No PIN)** | `MainActivity`, Floating Pill (`E-STOP`), Persistent Notification action | Dashboard header, Floating Pill (`E-STOP`), System Tray, In-window shortcut (`Ctrl+Shift+S` / `F12` / `Esc`) |
+| **Low-Distraction Mode** | Quiet notification channel, suppressed non-essential toasts, idle polling suspended | Compact quiet UI, 33 ms bounce cadence, suspends idle diagnostics & timers when stopped |
 
 ---
 
-## Permissions Explained
+## Security & Privacy Model
 
-- `SYSTEM_ALERT_WINDOW`: Render the floating pill and draggable `MOVE`/`JUMP` markers over apps.
-- `BIND_ACCESSIBILITY_SERVICE` (user-enabled in Android Accessibility Settings): Dispatch user-configured touch gestures and monitor `TYPE_WINDOW_STATE_CHANGED` to auto-stop when leaving the target app.
-- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`: Keep the user-launched floating overlay service alive with a persistent notification and Emergency Stop action.
-- `POST_NOTIFICATIONS`: Display the persistent overlay notification on Android 13+ (API 33+).
-- **No `INTERNET` permission** is declared.
+- **Zero Network Access:** Android declares **no `INTERNET` permission**; Windows opens **no network sockets**. Zero telemetry, ads, analytics, or automatic uploads.
+- **No Plaintext PINs:** Both platforms use `PinCryptoPolicy` (`16-byte` `SecureRandom` salt + `PBKDF2WithHmacSHA256` at `100,000` iterations + constant-time byte comparison + increasing failed-attempt lockout `0s, 0s, 5s, 15s, 30s, 60s`).
+  - Android wraps the derived hash with an **Android Keystore AES-256-GCM** key (`FloatControlPinKey`) in `MODE_PRIVATE` preferences.
+  - Windows wraps the derived hash with **Windows DPAPI (`CurrentUser` scope)** in `%LOCALAPPDATA%\FloatControl\security.properties`.
+  - *(Note: Android Keystore and Windows DPAPI are platform-specific facilities and are not interchangeable.)*
+- **Zero-Backdoor PIN Recovery:**
+  - **Android:** **Settings > Apps > FloatControl > Storage & cache > Clear storage** (or uninstall/reinstall), then reconfigure.
+  - **Windows:** Close FloatControl, delete `%LOCALAPPDATA%\FloatControl\security.properties`, then restart and configure a new PIN.
+- **Emergency Stop Never Requires PIN:** Always active and idempotent across all entry points.
+
+---
+
+## Low-Distraction Mode & Company-Managed Device Compatibility
+
+- **Manual Launch by Default:** Automation never auto-starts at launch and never restarts automatically after Stop or Emergency Stop.
+- **Idle Resource Efficiency:** Timers and diagnostic frame monitors run only when active or explicitly enabled; stopping automation cancels all scheduled futures and `Handler` callbacks.
+- **Managed-Device Friendly:**
+  - Runs as a standard non-administrator user.
+  - Installs/runs from user-writable space (`%LOCALAPPDATA%` / portable app-image) without kernel drivers, system file edits, Windows Defender/EDR tampering, process injection, or global `WH_KEYBOARD_LL` keyboard hooks.
+  - Optional sign-in startup uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` only if explicitly enabled by the user, and surfaces a clear policy warning if blocked by IT Group Policy.
+
+---
+
+## Build Commands
+
+Requirements: **JDK 17** and **Android SDK (Platform 35 / Build Tools 35)**.
+
+```powershell
+# Run all unit tests (:shared, :app, :desktop), build Android Debug/Release APKs,
+# run Android Lint, and package the Windows FloatControl.exe app-image:
+.\gradlew.bat clean test assembleDebug assembleRelease lintDebug :desktop:packageWindowsApp
+
+# Run Windows desktop app directly from Gradle:
+.\gradlew.bat :desktop:run
+```
+
+---
+
+## Installation & Uninstallation
+
+### Android
+- **Install Debug APK:** `adb install -r app\build\outputs\apk\debug\app-debug.apk`
+- **Release APK:** Sign `app\build\outputs\apk\release\app-release-unsigned.apk` with `apksigner` using your keystore before installing.
+- **Grant Permissions:** Open FloatControl → enable **Display Over Other Apps** and **FloatControl Gesture Service** in Android Accessibility Settings.
+- **Uninstall:** Uninstall `FloatControl` from Android Settings or `adb uninstall com.floatcontrol`.
+
+### Windows
+- **Run Packaged App:** Launch `desktop\build\jpackage\FloatControl\FloatControl.exe` (self-contained portable app-image with bundled JRE runtime; no administrator privileges required).
+- **Optional Installer:** If WiX Toolset 3.x is installed, `jpackage --type exe` can wrap the same `desktop/build/jpackage-input` JARs and `FloatControl.ico`.
+- **Company Policy Note:** If AppLocker or Windows Defender Application Control blocks unsigned executables, contact your IT administrator for approval rather than attempting bypasses.
+- **Uninstall:** Exit FloatControl from the System Tray (disable sign-in startup in Settings if enabled), delete the `FloatControl` application folder, and optionally remove `%LOCALAPPDATA%\FloatControl\`.
+
+---
+
+## Platform Limitations & Troubleshooting
+
+- **Android Random Bounce & Cursor:** Android `AccessibilityService` does not provide a permanently visible/moving system mouse cursor API and cannot abort an already-submitted `dispatchGesture` stroke mid-flight. Random Bounce approximates continuous movement via short `220 ms` swipe segments; Emergency Stop immediately invalidates the session and cancels all pending/subsequent strokes.
+- **Android Keep-Awake:** `FLAG_KEEP_SCREEN_ON` keeps the display awake only while the overlay window is visible/active; it does not disable Android Doze.
+- **FPS Diagnostics Honesty:** FloatControl measures its **own UI render loop** (`Choreographer` on Android, Swing paint loop on Windows) and OS-to-app input dispatch delay. It does **not** hook DirectX/Vulkan/OpenGL or read private third-party game GPU FPS, and does not claim FPS boosting.
+- **Windows Global Hotkeys:** Emergency Stop shortcuts (`Ctrl+Shift+S` / `F12` / `Escape`) operate when FloatControl windows are focused; when playing fullscreen/unfocused games, use the always-on-top **Floating Controller `E-STOP`** button or **System Tray > Emergency Stop**.

@@ -38,7 +38,24 @@
     <string name="dashboard_automation_title">Automation Status</string>
     <string name="dashboard_automation_active">Active</string>
     <string name="dashboard_automation_inactive">Inactive</string>
-    <string name="dashboard_automation_detail_fmt">Mode: %1$s | Session: %2$s</string>
+    <string name="dashboard_automation_detail_fmt">Mode: %1$s | Session: %2$s | PIN: %3$s | E-Stop: Ready</string>
+
+    <string name="section_diagnostics">Input &amp; Frame Diagnostics</string>
+    <string name="diag_pad_prompt">Touch or drag inside this diagnostic pad to measure speed, event rate, and dispatch delay.</string>
+    <string name="diag_frame_start">Start Frame Monitor</string>
+    <string name="diag_frame_stop">Stop Frame Monitor</string>
+    <string name="diag_reset">Reset</string>
+    <string name="diag_save_report">Save Local Report</string>
+    <string name="diag_report_saved_fmt">Saved local report: %1$s</string>
+    <string name="diag_report_failed">Unable to save diagnostic report locally.</string>
+    <string name="diag_summary_fmt">Dist: %1$.1f px | Spd: %2$.1f px/s | Freq: %3$.1f Hz | Consist: %4$.0f%%\nApp Delay (min/avg/max): %5$.2f / %6$.2f / %7$.2f ms\nFloatControl UI FPS: %8$.1f (avg %9$.1f, min %10$.1f) | Frame: %11$.2f ms</string>
+    <string name="diag_limitation_note">Note: OS-to-app delay and UI FPS reflect FloatControl only; Android isolates third-party game GPU FPS.</string>
+
+    <string name="section_appearance">Low-Distraction &amp; Local Data</string>
+    <string name="low_distraction_title">Low-Distraction Mode</string>
+    <string name="low_distraction_desc">Minimizes notification prominence, suppresses non-essential status toasts, and halts diagnostic polling when inactive. Keeps automation status transparent.</string>
+    <string name="clear_local_data">Clear Local Preferences</string>
+    <string name="clear_local_data_done">Local preferences cleared.</string>
 
     <string name="section_pin_lock">Protected Settings Locked</string>
     <string name="pin_gate_desc">Enter your 4–8 digit PIN to unlock operating mode, target package, PIN settings, and controller launch. Emergency Stop remains available without PIN.</string>
@@ -74,10 +91,13 @@
     <string name="section_mode">Operating Mode</string>
     <string name="mode_gamer_short">Gamer Avatar</string>
     <string name="mode_awake_short">Keep-Awake</string>
+    <string name="mode_bounce_short">Random Bounce</string>
     <string name="mode_gamer_title">Mode 1: Gamer Avatar Controller</string>
     <string name="mode_gamer_desc">Every 60s: 500ms MOVE forward swipe (-150px Y), 150ms delay, 50ms JUMP tap. Auto-stops if foreground app changes.</string>
     <string name="mode_keep_awake_title">Mode 2: Screen Keep-Awake / Cursor</string>
     <string name="mode_keep_awake_desc">Applies FLAG_KEEP_SCREEN_ON while overlay is visible and sends a best-effort 10ms micro-tap at (5,5) every 30s. Does not bypass Android Doze or guarantee full device sleep prevention.</string>
+    <string name="mode_bounce_title">Mode 3: Random Bounce Movement</string>
+    <string name="mode_bounce_desc">Continuously dispatches short controlled Accessibility swipe segments along a bouncing diagonal velocity vector with collision variation. Android AccessibilityService does not expose a permanent hardware mouse cursor.</string>
 
     <string name="section_target_package">Target Game Package (Optional)</string>
     <string name="hint_target_package">e.g. com.example.game (blank = auto-detect)</string>
@@ -91,6 +111,15 @@
 
     <string name="pill_mode_gamer">GAMER</string>
     <string name="pill_mode_awake">AWAKE</string>
+    <string name="pill_mode_bounce">BOUNCE</string>
+    <string name="pill_bounce_off">Bounce Mode: OFF</string>
+    <string name="pill_bounce_on">Bounce Mode: ON</string>
+    <string name="pill_speed_label">Spd</string>
+    <string name="pill_random_label">Rnd</string>
+    <string name="pill_minus">-</string>
+    <string name="pill_plus">+</string>
+    <string name="pill_speed_fmt">%1$d</string>
+    <string name="pill_random_fmt">%1$d%%</string>
     <string name="pill_status_active">ACTIVE</string>
     <string name="pill_status_stopped">STOPPED</string>
     <string name="pill_timer_running_label">RUNNING</string>
@@ -110,6 +139,7 @@
     <string name="toast_targets_saved">Targets saved</string>
     <string name="toast_accessibility_disconnected">Accessibility service not connected</string>
     <string name="toast_mode2_no_targets">Keep-Awake mode uses fixed (5,5) micro-tap</string>
+    <string name="toast_mode3_no_targets">Random Bounce uses dynamic screen boundaries</string>
 
     <string name="notification_channel_name">FloatControl Overlay</string>
     <string name="notification_channel_desc">Keeps the floating automation controller active</string>
@@ -118,6 +148,8 @@
     <string name="notification_body_gamer_running">Gamer Mode running (60s cycle)</string>
     <string name="notification_body_awake_idle">Keep-Awake Mode ready (Stopped)</string>
     <string name="notification_body_awake_running">Keep-Awake Mode active (30s micro-tap)</string>
+    <string name="notification_body_bounce_idle">Random Bounce Mode ready (Stopped)</string>
+    <string name="notification_body_bounce_running">Random Bounce Mode active</string>
     <string name="notification_action_emergency_stop">Emergency Stop</string>
     <string name="notification_action_stop">Close</string>
 

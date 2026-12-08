@@ -72,6 +72,21 @@ public class DeviceUtilsAndPrefsTest {
         pm.setPinLockTimeoutMs(300_000L);
         assertEquals(300_000L, pm.getPinLockTimeoutMs());
 
+        // Random Bounce mode and tuning persistence + clamping
+        pm.setSelectedMode(PreferenceManager.MODE_KEEP_AWAKE);
+        pm.setSelectedMode(PreferenceManager.MODE_RANDOM_BOUNCE);
+        assertEquals(PreferenceManager.MODE_RANDOM_BOUNCE, pm.getSelectedMode());
+        assertEquals(PreferenceManager.MODE_KEEP_AWAKE, pm.getLastNonBounceMode());
+
+        pm.setBounceSpeedPx(5000f);
+        assertEquals(1600f, pm.getBounceSpeedPx(), 0.01f);
+        pm.setBounceSpeedPx(10f);
+        assertEquals(80f, pm.getBounceSpeedPx(), 0.01f);
+        pm.setBounceRandomness(2.5f);
+        assertEquals(1f, pm.getBounceRandomness(), 0.01f);
+        pm.setBounceRandomness(-0.5f);
+        assertEquals(0f, pm.getBounceRandomness(), 0.01f);
+
         // Verify no sensitive PIN/hash/password keys exist in config preferences
         for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
             assertFalse(entry.getKey().contains("salt"));

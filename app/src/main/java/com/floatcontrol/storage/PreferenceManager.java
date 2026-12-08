@@ -3,18 +3,24 @@ package com.floatcontrol.storage;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.movement.RandomBounceEngine;
+import com.floatcontrol.shared.validation.InputValidator;
+
 /**
  * Lightweight MODE_PRIVATE SharedPreferences wrapper for FloatControl configuration
- * and validated screen coordinates. Never stores PINs or authentication material.
+ * and validated screen coordinates, delegating validation to shared InputValidator.
+ * Never stores PINs or authentication material.
  */
 public final class PreferenceManager {
 
-    public static final int MODE_GAMER_AVATAR = 1;
-    public static final int MODE_KEEP_AWAKE = 2;
+    public static final int MODE_GAMER_AVATAR = FloatControlConfig.MODE_GAMER_AVATAR;
+    public static final int MODE_KEEP_AWAKE = FloatControlConfig.MODE_KEEP_AWAKE;
+    public static final int MODE_RANDOM_BOUNCE = FloatControlConfig.MODE_RANDOM_BOUNCE;
 
-    public static final long DEFAULT_LOCK_TIMEOUT_MS = 60_000L;
-    public static final long MAX_LOCK_TIMEOUT_MS = 900_000L;
-    public static final float MAX_REASONABLE_COORDINATE = 16384f;
+    public static final long DEFAULT_LOCK_TIMEOUT_MS = FloatControlConfig.DEFAULT_LOCK_TIMEOUT_MS;
+    public static final long MAX_LOCK_TIMEOUT_MS = FloatControlConfig.MAX_LOCK_TIMEOUT_MS;
+    public static final float MAX_REASONABLE_COORDINATE = FloatControlConfig.MAX_REASONABLE_COORDINATE;
 
     private static final String PREFS_NAME = "float_control_prefs";
 
@@ -24,6 +30,11 @@ public final class PreferenceManager {
     public static final String KEY_JUMP_Y = "jump_y";
     public static final String KEY_TARGETS_SAVED = "targets_saved";
     public static final String KEY_SELECTED_MODE = "selected_mode";
+    public static final String KEY_LAST_NON_BOUNCE_MODE = "last_non_bounce_mode";
+    public static final String KEY_BOUNCE_SPEED_PX = "bounce_speed_px";
+    public static final String KEY_BOUNCE_RANDOMNESS = "bounce_randomness";
+    public static final String KEY_BOUNCE_MARGIN_PX = "bounce_margin_px";
+    public static final String KEY_LOW_DISTRACTION_MODE = "low_distraction_mode";
     public static final String KEY_TARGET_GAME_PACKAGE = "target_game_package";
     public static final String KEY_PILL_X = "pill_x";
     public static final String KEY_PILL_Y = "pill_y";
@@ -43,13 +54,56 @@ public final class PreferenceManager {
     }
 
     public int getSelectedMode() {
-        int mode = prefs.getInt(KEY_SELECTED_MODE, MODE_GAMER_AVATAR);
-        return (mode == MODE_KEEP_AWAKE) ? MODE_KEEP_AWAKE : MODE_GAMER_AVATAR;
+        return InputValidator.normalizeMode(prefs.getInt(KEY_SELECTED_MODE, MODE_GAMER_AVATAR));
     }
 
     public void setSelectedMode(int mode) {
-        int normalized = (mode == MODE_KEEP_AWAKE) ? MODE_KEEP_AWAKE : MODE_GAMER_AVATAR;
-        prefs.edit().putInt(KEY_SELECTED_MODE, normalized).apply();
+        int normalized = InputValidator.normalizeMode(mode);
+        SharedPreferences.Editor editor = prefs.edit().putInt(KEY_SELECTED_MODE, normalized);
+        if (normalized != MODE_RANDOM_BOUNCE) {
+            editor.putInt(KEY_LAST_NON_BOUNCE_MODE, normalized);
+        }
+        editor.apply();
+    }
+
+    public int getLastNonBounceMode() {
+        int mode = prefs.getInt(KEY_LAST_NON_BOUNCE_MODE, MODE_GAMER_AVATAR);
+        return (mode == MODE_KEEP_AWAKE) ? MODE_KEEP_AWAKE : MODE_GAMER_AVATAR;
+    }
+
+    public float getBounceSpeedPx() {
+        float val = prefs.getFloat(KEY_BOUNCE_SPEED_PX, RandomBounceEngine.DEFAULT_SPEED_PX_PER_SEC);
+        return InputValidator.clampSpeed(val);
+    }
+
+    public void setBounceSpeedPx(float speedPxPerSec) {
+        prefs.edit().putFloat(KEY_BOUNCE_SPEED_PX, InputValidator.clampSpeed(speedPxPerSec)).apply();
+    }
+
+    public float getBounceRandomness() {
+        float val = prefs.getFloat(KEY_BOUNCE_RANDOMNESS, RandomBounceEngine.DEFAULT_RANDOMNESS);
+        return InputValidator.clampRandomness(val);
+    }
+
+    public void setBounceRandomness(float randomnessIntensity) {
+        prefs.edit().putFloat(KEY_BOUNCE_RANDOMNESS, InputValidator.clampRandomness(randomnessIntensity)).apply();
+    }
+
+    public float getBounceMarginPx() {
+        float val = prefs.getFloat(KEY_BOUNCE_MARGIN_PX, RandomBounceEngine.DEFAULT_MARGIN_PX);
+        return InputValidator.clampMargin(val);
+    }
+
+    public void setBounceMarginPx(float marginPx) {
+        prefs.edit().putFloat(KEY_BOUNCE_MARGIN_PX, InputValidator.clampMargin(marginPx)).apply();
+    }
+
+    public boolean isLowDistractionMode() {
+        return prefs.getBoolean(KEY_LOW_DISTRACTION_MODE, false);
+    }
+
+    public void setLowDistractionMode(boolean enabled) {
+        prefs.edit().putBoolean(KEY_LOW_DISTRACTION_MODE, enabled).apply();
     }
 
     public boolean hasSavedTargets() {
@@ -87,10 +141,6 @@ public final class PreferenceManager {
         );
     }
 
-    /**
-     * Validates and persists target coordinates. Rejects non-finite, negative,
-     * or out-of-range coordinates without overwriting previously valid targets.
-     */
     public boolean saveTargets(
             float moveX,
             float moveY,
@@ -116,21 +166,15 @@ public final class PreferenceManager {
     }
 
     public static boolean isValidCoordinate(float value, float maxAllowed) {
-        return Float.isFinite(value)
-                && Float.isFinite(maxAllowed)
-                && maxAllowed >= 0f
-                && value >= 0f
-                && value <= maxAllowed;
+        return InputValidator.isValidCoordinate(value, maxAllowed);
     }
 
     public String getTargetGamePackage() {
-        String pkg = prefs.getString(KEY_TARGET_GAME_PACKAGE, "");
-        return pkg == null ? "" : pkg.trim();
+        return InputValidator.sanitizeIdentifier(prefs.getString(KEY_TARGET_GAME_PACKAGE, ""));
     }
 
     public void setTargetGamePackage(String packageName) {
-        String sanitized = packageName == null ? "" : packageName.trim();
-        prefs.edit().putString(KEY_TARGET_GAME_PACKAGE, sanitized).apply();
+        prefs.edit().putString(KEY_TARGET_GAME_PACKAGE, InputValidator.sanitizeIdentifier(packageName)).apply();
     }
 
     public boolean hasPillPosition() {
@@ -159,15 +203,15 @@ public final class PreferenceManager {
 
     public long getPinLockTimeoutMs() {
         long val = prefs.getLong(KEY_PIN_LOCK_TIMEOUT_MS, DEFAULT_LOCK_TIMEOUT_MS);
-        if (val < 0L || val > MAX_LOCK_TIMEOUT_MS) {
-            return DEFAULT_LOCK_TIMEOUT_MS;
-        }
-        return val;
+        return InputValidator.clampLockTimeoutMs(val);
     }
 
     public void setPinLockTimeoutMs(long timeoutMs) {
-        long clamped = Math.max(0L, Math.min(MAX_LOCK_TIMEOUT_MS, timeoutMs));
-        prefs.edit().putLong(KEY_PIN_LOCK_TIMEOUT_MS, clamped).apply();
+        prefs.edit().putLong(KEY_PIN_LOCK_TIMEOUT_MS, InputValidator.clampLockTimeoutMs(timeoutMs)).apply();
+    }
+
+    public void clearAllConfiguration() {
+        prefs.edit().clear().apply();
     }
 
     private float readCoordinate(String key, float defaultValue, float maxAllowed) {

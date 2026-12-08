@@ -77,7 +77,7 @@
         android:id="@+id/pillTimerRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="6dp"
+        android:layout_marginBottom="5dp"
         android:background="@drawable/bg_button_secondary"
         android:baselineAligned="false"
         android:orientation="horizontal"
@@ -136,6 +136,133 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Random Bounce Mode Toggle & Compact Tuning -->
+    <TextView
+        android:id="@+id/btnBounceToggle"
+        android:layout_width="match_parent"
+        android:layout_height="26dp"
+        android:layout_marginBottom="5dp"
+        android:background="@drawable/bg_button_secondary"
+        android:clickable="true"
+        android:focusable="false"
+        android:gravity="center"
+        android:text="@string/pill_bounce_off"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:id="@+id/bounceParamsRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_button_secondary"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="3dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/pill_speed_label"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSpeedDown"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:text="@string/pill_minus"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSpeedValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:minWidth="30dp"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp"
+            android:gravity="center"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSpeedUp"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:text="@string/pill_plus"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/pill_random_label"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnRandomDown"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:text="@string/pill_minus"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvRandomValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:minWidth="28dp"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp"
+            android:gravity="center"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnRandomUp"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:text="@string/pill_plus"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Action Controls -->

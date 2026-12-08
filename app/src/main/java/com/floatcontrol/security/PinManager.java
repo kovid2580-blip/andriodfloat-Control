@@ -6,19 +6,18 @@ import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
+import com.floatcontrol.shared.security.PinCryptoPolicy;
+import com.floatcontrol.shared.validation.InputValidator;
+
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.SecureRandom;
-import java.security.spec.InvalidKeySpecException;
-import java.util.Arrays;
 import java.util.Base64;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Manages optional PIN lock using random salt, PBKDF2WithHmacSHA256, constant-time hash
@@ -27,12 +26,12 @@ import javax.crypto.spec.PBEKeySpec;
  */
 public final class PinManager {
 
-    public static final int MIN_PIN_LENGTH = 4;
-    public static final int MAX_PIN_LENGTH = 8;
-    public static final int SALT_BYTES = 16;
-    public static final int HASH_BITS = 256;
-    public static final int PBKDF2_ITERATIONS = 100_000;
-    public static final long MAX_LOCKOUT_MS = 60_000L;
+    public static final int MIN_PIN_LENGTH = InputValidator.MIN_PIN_LENGTH;
+    public static final int MAX_PIN_LENGTH = InputValidator.MAX_PIN_LENGTH;
+    public static final int SALT_BYTES = PinCryptoPolicy.SALT_BYTES;
+    public static final int HASH_BITS = PinCryptoPolicy.HASH_BITS;
+    public static final int PBKDF2_ITERATIONS = PinCryptoPolicy.PBKDF2_ITERATIONS;
+    public static final long MAX_LOCKOUT_MS = PinCryptoPolicy.MAX_LOCKOUT_MS;
 
     private static final String SECURITY_PREFS_NAME = "float_control_security";
     private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
@@ -199,11 +198,10 @@ public final class PinManager {
             return new VerificationResult(Status.MISMATCH, 0L, getFailedAttempts());
         }
 
-        byte[] salt = new byte[SALT_BYTES];
+        byte[] salt = PinCryptoPolicy.generateSalt(secureRandom);
         byte[] derived = null;
         try {
-            secureRandom.nextBytes(salt);
-            derived = deriveHash(pin, salt);
+            derived = PinCryptoPolicy.deriveHash(pin, salt);
             ProtectedBlob blob = keyProtector.protect(derived);
 
             securityPrefs.edit()
@@ -222,10 +220,8 @@ public final class PinManager {
         } catch (GeneralSecurityException e) {
             return new VerificationResult(Status.CRYPTO_ERROR, 0L, getFailedAttempts());
         } finally {
-            Arrays.fill(salt, (byte) 0);
-            if (derived != null) {
-                Arrays.fill(derived, (byte) 0);
-            }
+            PinCryptoPolicy.wipe(salt);
+            PinCryptoPolicy.wipe(derived);
         }
     }
 
@@ -310,43 +306,15 @@ public final class PinManager {
     }
 
     public static boolean isValidPinFormat(char[] pin) {
-        if (pin == null || pin.length < MIN_PIN_LENGTH || pin.length > MAX_PIN_LENGTH) {
-            return false;
-        }
-        for (char c : pin) {
-            if (c < '0' || c > '9') {
-                return false;
-            }
-        }
-        return true;
+        return InputValidator.isValidPinFormat(pin);
     }
 
     public static boolean constantTimeEquals(byte[] a, byte[] b) {
-        if (a == null || b == null) {
-            return false;
-        }
-        int diff = a.length ^ b.length;
-        int len = Math.min(a.length, b.length);
-        for (int i = 0; i < len; i++) {
-            diff |= (a[i] ^ b[i]);
-        }
-        return diff == 0;
+        return PinCryptoPolicy.constantTimeEquals(a, b);
     }
 
     public static long computeLockoutDelayMs(int failedAttempts) {
-        if (failedAttempts <= 2) {
-            return 0L;
-        }
-        switch (failedAttempts) {
-            case 3:
-                return 5_000L;
-            case 4:
-                return 15_000L;
-            case 5:
-                return 30_000L;
-            default:
-                return MAX_LOCKOUT_MS;
-        }
+        return PinCryptoPolicy.computeLockoutDelayMs(failedAttempts);
     }
 
     private VerificationResult recordFailedAttempt() {
@@ -361,33 +329,15 @@ public final class PinManager {
     }
 
     private static byte[] deriveHash(char[] pin, byte[] salt) throws GeneralSecurityException {
-        PBEKeySpec spec = new PBEKeySpec(pin, salt, PBKDF2_ITERATIONS, HASH_BITS);
-        try {
-            SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-            return factory.generateSecret(spec).getEncoded();
-        } catch (InvalidKeySpecException e) {
-            throw new GeneralSecurityException("Failed to derive PIN hash", e);
-        } finally {
-            spec.clearPassword();
-        }
+        return PinCryptoPolicy.deriveHash(pin, salt);
     }
 
     private static boolean constantTimeCharEquals(char[] a, char[] b) {
-        if (a == null || b == null) {
-            return false;
-        }
-        int diff = a.length ^ b.length;
-        int len = Math.min(a.length, b.length);
-        for (int i = 0; i < len; i++) {
-            diff |= (a[i] ^ b[i]);
-        }
-        return diff == 0;
+        return PinCryptoPolicy.constantTimeCharEquals(a, b);
     }
 
     private static void wipe(byte[] data) {
-        if (data != null) {
-            Arrays.fill(data, (byte) 0);
-        }
+        PinCryptoPolicy.wipe(data);
     }
 
     private static final class AndroidClock implements Clock {

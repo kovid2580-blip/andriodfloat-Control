@@ -14,9 +14,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.view.Choreographer;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.AdapterView;
@@ -27,6 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,11 +38,19 @@ import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.security.PinManager;
 import com.floatcontrol.service.GameAccessibilityService;
 import com.floatcontrol.service.OverlayService;
+import com.floatcontrol.shared.diagnostics.DiagnosticReportFormatter;
+import com.floatcontrol.shared.diagnostics.FramePerformanceTracker;
+import com.floatcontrol.shared.diagnostics.InputDiagnosticsTracker;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 import com.floatcontrol.utils.PermissionHelper;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * Setup, Security & Privacy Dashboard, PIN gate, and Emergency Stop console.
@@ -73,12 +85,34 @@ public class MainActivity extends Activity {
     private RadioGroup rgOperatingMode;
     private RadioButton rbModeGamer;
     private RadioButton rbModeKeepAwake;
+    private RadioButton rbModeRandomBounce;
     private EditText etTargetPackage;
     private TextView tvPinProtectionStatus;
     private Button btnTogglePin;
     private Button btnLockNow;
     private Spinner spLockTimeout;
+    private Switch swLowDistraction;
     private Button btnLaunchController;
+    private TextView tvDiagnosticsMetrics;
+    private Button btnToggleFrameDiag;
+
+    private final InputDiagnosticsTracker inputDiagnosticsTracker = new InputDiagnosticsTracker();
+    private final FramePerformanceTracker framePerformanceTracker =
+            new FramePerformanceTracker("FloatControl UI (Choreographer)");
+    private boolean frameMonitorActive;
+    private boolean updatingLowDistractionSwitch;
+
+    private final Choreographer.FrameCallback diagFrameCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!frameMonitorActive) {
+                return;
+            }
+            framePerformanceTracker.recordFrameNanos(frameTimeNanos);
+            refreshDiagnosticsUi();
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
 
     private boolean notificationPromptShown;
     private boolean updatingTimeoutSpinner;
@@ -132,6 +166,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        stopFrameMonitor();
         stopDashboardTimer();
         unregisterAutomationReceiver();
         pinManager.onAppBackgrounded(preferenceManager.getPinLockTimeoutMs());
@@ -197,12 +232,18 @@ public class MainActivity extends Activity {
         rgOperatingMode = findViewById(R.id.rgOperatingMode);
         rbModeGamer = findViewById(R.id.rbModeGamer);
         rbModeKeepAwake = findViewById(R.id.rbModeKeepAwake);
+        rbModeRandomBounce = findViewById(R.id.rbModeRandomBounce);
         etTargetPackage = findViewById(R.id.etTargetPackage);
         tvPinProtectionStatus = findViewById(R.id.tvPinProtectionStatus);
         btnTogglePin = findViewById(R.id.btnTogglePin);
         btnLockNow = findViewById(R.id.btnLockNow);
         spLockTimeout = findViewById(R.id.spLockTimeout);
+        swLowDistraction = findViewById(R.id.swLowDistraction);
         btnLaunchController = findViewById(R.id.btnLaunchController);
+        tvDiagnosticsMetrics = findViewById(R.id.tvDiagnosticsMetrics);
+        btnToggleFrameDiag = findViewById(R.id.btnToggleFrameDiag);
+
+        bindDiagnosticsViews();
 
         Button btnEmergencyStop = findViewById(R.id.btnMainEmergencyStop);
         btnEmergencyStop.setOnClickListener(v -> triggerEmergencyStop());
@@ -233,9 +274,14 @@ public class MainActivity extends Activity {
                 loadSavedConfiguration();
                 return;
             }
-            int mode = (checkedId == R.id.rbModeKeepAwake)
-                    ? PreferenceManager.MODE_KEEP_AWAKE
-                    : PreferenceManager.MODE_GAMER_AVATAR;
+            int mode;
+            if (checkedId == R.id.rbModeKeepAwake) {
+                mode = PreferenceManager.MODE_KEEP_AWAKE;
+            } else if (checkedId == R.id.rbModeRandomBounce) {
+                mode = PreferenceManager.MODE_RANDOM_BOUNCE;
+            } else {
+                mode = PreferenceManager.MODE_GAMER_AVATAR;
+            }
             preferenceManager.setSelectedMode(mode);
             updateAutomationDashboard(GameAccessibilityService.getGlobalStatusSnapshot());
         });
@@ -284,18 +330,176 @@ public class MainActivity extends Activity {
             }
         });
 
+        swLowDistraction.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingLowDistractionSwitch) {
+                return;
+            }
+            if (!ensureProtectedUnlocked()) {
+                syncLowDistractionSwitch();
+                return;
+            }
+            preferenceManager.setLowDistractionMode(isChecked);
+            if (isChecked && frameMonitorActive) {
+                stopFrameMonitor();
+            }
+        });
+
+        Button btnClearLocalData = findViewById(R.id.btnClearLocalData);
+        btnClearLocalData.setOnClickListener(v -> {
+            if (!ensureProtectedUnlocked()) {
+                return;
+            }
+            preferenceManager.clearAllConfiguration();
+            loadSavedConfiguration();
+            refreshAllUi();
+            Toast.makeText(this, R.string.clear_local_data_done, Toast.LENGTH_SHORT).show();
+        });
+
         btnLaunchController.setOnClickListener(v -> onLaunchClicked());
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void bindDiagnosticsViews() {
+        View touchDiagPad = findViewById(R.id.touchDiagPad);
+        touchDiagPad.setOnTouchListener((v, event) -> {
+            if (event == null) {
+                return false;
+            }
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            double delayMs = Math.max(0.0, SystemClock.uptimeMillis() - event.getEventTime());
+            inputDiagnosticsTracker.recordSample(
+                    event.getRawX(),
+                    event.getRawY(),
+                    SystemClock.elapsedRealtimeNanos(),
+                    delayMs
+            );
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                inputDiagnosticsTracker.endStroke();
+                v.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            refreshDiagnosticsUi();
+            return true;
+        });
+
+        btnToggleFrameDiag.setOnClickListener(v -> {
+            if (frameMonitorActive) {
+                stopFrameMonitor();
+            } else {
+                startFrameMonitor();
+            }
+        });
+
+        Button btnResetDiag = findViewById(R.id.btnResetDiag);
+        btnResetDiag.setOnClickListener(v -> {
+            inputDiagnosticsTracker.reset();
+            framePerformanceTracker.reset();
+            refreshDiagnosticsUi();
+        });
+
+        Button btnSaveDiagReport = findViewById(R.id.btnSaveDiagReport);
+        btnSaveDiagReport.setOnClickListener(v -> saveLocalDiagnosticReport());
+
+        refreshDiagnosticsUi();
+    }
+
+    private void startFrameMonitor() {
+        if (frameMonitorActive) {
+            return;
+        }
+        frameMonitorActive = true;
+        btnToggleFrameDiag.setText(R.string.diag_frame_stop);
+        Choreographer.getInstance().postFrameCallback(diagFrameCallback);
+    }
+
+    private void stopFrameMonitor() {
+        if (!frameMonitorActive) {
+            return;
+        }
+        frameMonitorActive = false;
+        Choreographer.getInstance().removeFrameCallback(diagFrameCallback);
+        if (btnToggleFrameDiag != null) {
+            btnToggleFrameDiag.setText(R.string.diag_frame_start);
+        }
+    }
+
+    private void refreshDiagnosticsUi() {
+        if (tvDiagnosticsMetrics == null) {
+            return;
+        }
+        InputDiagnosticsTracker.Snapshot in =
+                inputDiagnosticsTracker.getSnapshot(SystemClock.elapsedRealtimeNanos());
+        FramePerformanceTracker.Snapshot fr = framePerformanceTracker.getSnapshot();
+        tvDiagnosticsMetrics.setText(getString(
+                R.string.diag_summary_fmt,
+                in.totalDistancePx,
+                in.averageSpeedPxPerSec,
+                in.eventFrequencyHz,
+                in.movementConsistencyPct,
+                in.minResponseDelayMs,
+                in.avgResponseDelayMs,
+                in.maxResponseDelayMs,
+                fr.currentFps,
+                fr.averageFps,
+                fr.minFps,
+                fr.avgFrameTimeMs
+        ));
+    }
+
+    private void saveLocalDiagnosticReport() {
+        InputDiagnosticsTracker.Snapshot in =
+                inputDiagnosticsTracker.getSnapshot(SystemClock.elapsedRealtimeNanos());
+        FramePerformanceTracker.Snapshot fr = framePerformanceTracker.getSnapshot();
+        String report = DiagnosticReportFormatter.formatReport(
+                "Android API " + Build.VERSION.SDK_INT,
+                in,
+                fr,
+                getString(R.string.diag_limitation_note)
+        );
+        File reportsDir = new File(getFilesDir(), "reports");
+        if (!reportsDir.exists() && !reportsDir.mkdirs()) {
+            Toast.makeText(this, R.string.diag_report_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        File outFile = new File(
+                reportsDir,
+                String.format(Locale.US, "floatcontrol-report-%d.txt", System.currentTimeMillis())
+        );
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(report.getBytes(StandardCharsets.UTF_8));
+            Toast.makeText(
+                    this,
+                    getString(R.string.diag_report_saved_fmt, outFile.getName()),
+                    Toast.LENGTH_LONG
+            ).show();
+        } catch (IOException e) {
+            Toast.makeText(this, R.string.diag_report_failed, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void loadSavedConfiguration() {
         int savedMode = preferenceManager.getSelectedMode();
         if (savedMode == PreferenceManager.MODE_KEEP_AWAKE) {
             rbModeKeepAwake.setChecked(true);
+        } else if (savedMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            rbModeRandomBounce.setChecked(true);
         } else {
             rbModeGamer.setChecked(true);
         }
         etTargetPackage.setText(preferenceManager.getTargetGamePackage());
         syncTimeoutSpinnerSelection();
+        syncLowDistractionSwitch();
+    }
+
+    private void syncLowDistractionSwitch() {
+        if (swLowDistraction == null) {
+            return;
+        }
+        updatingLowDistractionSwitch = true;
+        swLowDistraction.setChecked(preferenceManager.isLowDistractionMode());
+        updatingLowDistractionSwitch = false;
     }
 
     private void syncTimeoutSpinnerSelection() {
@@ -387,9 +591,14 @@ public class MainActivity extends Activity {
 
     private void updateAutomationDashboard(AutomationTimer.StatusSnapshot snapshot) {
         int displayMode = snapshot.running ? snapshot.activeMode : preferenceManager.getSelectedMode();
-        String modeName = (displayMode == PreferenceManager.MODE_KEEP_AWAKE)
-                ? getString(R.string.mode_awake_short)
-                : getString(R.string.mode_gamer_short);
+        String modeName;
+        if (displayMode == PreferenceManager.MODE_KEEP_AWAKE) {
+            modeName = getString(R.string.mode_awake_short);
+        } else if (displayMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            modeName = getString(R.string.mode_bounce_short);
+        } else {
+            modeName = getString(R.string.mode_gamer_short);
+        }
 
         if (snapshot.running) {
             tvDashboardAutomationBadge.setText(R.string.dashboard_automation_active);
@@ -401,8 +610,14 @@ public class MainActivity extends Activity {
             tvDashboardAutomationBadge.setTextColor(getColor(R.color.text_secondary));
         }
 
+        String pinLabel = pinManager.isPinEnabled() ? "ON" : "OFF";
         tvDashboardAutomationDetail.setText(
-                getString(R.string.dashboard_automation_detail_fmt, modeName, snapshot.getFormattedRunningTime())
+                getString(
+                        R.string.dashboard_automation_detail_fmt,
+                        modeName,
+                        snapshot.getFormattedRunningTime(),
+                        pinLabel
+                )
         );
     }
 

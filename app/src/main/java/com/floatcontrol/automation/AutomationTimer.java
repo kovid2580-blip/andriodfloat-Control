@@ -1,15 +1,14 @@
 package com.floatcontrol.automation;
 
-import java.util.Locale;
+import com.floatcontrol.shared.timers.AutomationTimerCalculator;
 
 /**
- * Pure-Java monotonic timer snapshot and formatting helpers driven by SystemClock.elapsedRealtime()
- * and the actual scheduled execution deadlines in GamerController and KeepAwakeController.
+ * Android-facing timer snapshot and formatting facade backed by shared AutomationTimerCalculator.
  */
 public final class AutomationTimer {
 
-    public static final String STATE_EXECUTING = "EXECUTING";
-    public static final String STATE_STOPPED = "STOPPED";
+    public static final String STATE_EXECUTING = AutomationTimerCalculator.STATE_EXECUTING;
+    public static final String STATE_STOPPED = AutomationTimerCalculator.STATE_STOPPED;
 
     public interface TimeSource {
         long elapsedRealtime();
@@ -37,7 +36,7 @@ public final class AutomationTimer {
         }
 
         public String getFormattedRunningTime() {
-            return formatRunningTime(elapsedMs);
+            return AutomationTimerCalculator.formatRunningTime(elapsedMs);
         }
 
         public String getFormattedNextAction() {
@@ -47,7 +46,7 @@ public final class AutomationTimer {
             if (executing) {
                 return STATE_EXECUTING;
             }
-            return formatCountdownSeconds(nextActionRemainingMs);
+            return AutomationTimerCalculator.formatCountdownSeconds(nextActionRemainingMs);
         }
     }
 
@@ -55,24 +54,25 @@ public final class AutomationTimer {
     }
 
     public static String formatRunningTime(long elapsedMs) {
-        long totalSeconds = Math.max(0L, elapsedMs / 1000L);
-        long hours = totalSeconds / 3600L;
-        long minutes = (totalSeconds % 3600L) / 60L;
-        long seconds = totalSeconds % 60L;
-        return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds);
+        return AutomationTimerCalculator.formatRunningTime(elapsedMs);
     }
 
     public static String formatCountdownSeconds(long remainingMs) {
-        long clamped = Math.max(0L, remainingMs);
-        long seconds = (clamped + 999L) / 1000L;
-        return seconds + "s";
+        return AutomationTimerCalculator.formatCountdownSeconds(remainingMs);
     }
 
-    public static long computeRemainingMs(boolean running, boolean executing, long deadlineElapsedMs, long nowElapsedMs) {
-        if (!running || executing || deadlineElapsedMs <= 0L) {
-            return 0L;
-        }
-        return Math.max(0L, deadlineElapsedMs - nowElapsedMs);
+    public static long computeRemainingMs(
+            boolean running,
+            boolean executing,
+            long deadlineElapsedMs,
+            long nowElapsedMs
+    ) {
+        return AutomationTimerCalculator.computeRemainingMs(
+                running,
+                executing,
+                deadlineElapsedMs,
+                nowElapsedMs
+        );
     }
 
     public static String formatNextAction(
@@ -81,12 +81,11 @@ public final class AutomationTimer {
             long deadlineElapsedMs,
             long nowElapsedMs
     ) {
-        if (!running) {
-            return STATE_STOPPED;
-        }
-        if (executing || deadlineElapsedMs <= 0L) {
-            return STATE_EXECUTING;
-        }
-        return formatCountdownSeconds(computeRemainingMs(true, false, deadlineElapsedMs, nowElapsedMs));
+        return AutomationTimerCalculator.formatNextAction(
+                running,
+                executing,
+                deadlineElapsedMs,
+                nowElapsedMs
+        );
     }
 }

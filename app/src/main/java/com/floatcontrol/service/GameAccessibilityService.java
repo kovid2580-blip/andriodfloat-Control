@@ -14,7 +14,10 @@ import com.floatcontrol.MainActivity;
 import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.automation.GamerController;
 import com.floatcontrol.automation.KeepAwakeController;
+import com.floatcontrol.automation.RandomBounceController;
 import com.floatcontrol.storage.PreferenceManager;
+
+import java.security.SecureRandom;
 
 /**
  * AccessibilityService responsible for dispatching gestures, tracking monotonic automation
@@ -131,6 +134,7 @@ public class GameAccessibilityService extends AccessibilityService {
     private Handler mainHandler;
     private GamerController gamerController;
     private KeepAwakeController keepAwakeController;
+    private RandomBounceController randomBounceController;
     private ForegroundPackageMonitor packageMonitor;
     private AutomationObserver observer;
     private volatile boolean serviceConnected;
@@ -254,6 +258,24 @@ public class GameAccessibilityService extends AccessibilityService {
             }
             notifyObserver(running, PreferenceManager.MODE_KEEP_AWAKE, reason);
         });
+
+        randomBounceController = new RandomBounceController(
+                gestureExecutor,
+                scheduler,
+                timeSource,
+                new SecureRandom()
+        );
+        randomBounceController.setStateListener((running, reason) -> {
+            if (!running) {
+                packageMonitor.clearSession();
+                if (activeMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+                    activeMode = 0;
+                }
+            } else {
+                activeMode = PreferenceManager.MODE_RANDOM_BOUNCE;
+            }
+            notifyObserver(running, PreferenceManager.MODE_RANDOM_BOUNCE, reason);
+        });
     }
 
     @Override
@@ -278,9 +300,11 @@ public class GameAccessibilityService extends AccessibilityService {
         String eventClass = classChars != null ? classChars.toString() : null;
 
         boolean gamerRunning = gamerController != null && gamerController.isRunning();
-        String stopReason = packageMonitor.onWindowStateChanged(eventPackage, eventClass, gamerRunning);
-        if (stopReason != null && gamerRunning) {
-            gamerController.stop(stopReason);
+        boolean bounceRunning = randomBounceController != null && randomBounceController.isRunning();
+        boolean monitoredRunning = gamerRunning || bounceRunning;
+        String stopReason = packageMonitor.onWindowStateChanged(eventPackage, eventClass, monitoredRunning);
+        if (stopReason != null && monitoredRunning) {
+            stopAutomation(stopReason);
         }
     }
 
@@ -307,7 +331,8 @@ public class GameAccessibilityService extends AccessibilityService {
 
     public synchronized boolean isAutomationRunning() {
         return (gamerController != null && gamerController.isRunning())
-                || (keepAwakeController != null && keepAwakeController.isRunning());
+                || (keepAwakeController != null && keepAwakeController.isRunning())
+                || (randomBounceController != null && randomBounceController.isRunning());
     }
 
     public synchronized AutomationTimer.StatusSnapshot getStatusSnapshot() {
@@ -329,6 +354,15 @@ public class GameAccessibilityService extends AccessibilityService {
                     keepAwakeController.getNextActionRemainingMs()
             );
         }
+        if (randomBounceController != null && randomBounceController.isRunning()) {
+            return new AutomationTimer.StatusSnapshot(
+                    true,
+                    PreferenceManager.MODE_RANDOM_BOUNCE,
+                    randomBounceController.isGestureInFlight(),
+                    randomBounceController.getElapsedMs(),
+                    randomBounceController.getNextActionRemainingMs()
+            );
+        }
         return new AutomationTimer.StatusSnapshot(false, 0, false, 0L, 0L);
     }
 
@@ -344,6 +378,9 @@ public class GameAccessibilityService extends AccessibilityService {
         }
         if (keepAwakeController != null && keepAwakeController.isRunning()) {
             keepAwakeController.stop("Switched mode");
+        }
+        if (randomBounceController != null && randomBounceController.isRunning()) {
+            randomBounceController.stop("Switched mode");
         }
         if (gamerController.isRunning()) {
             return true;
@@ -363,10 +400,76 @@ public class GameAccessibilityService extends AccessibilityService {
         if (gamerController != null && gamerController.isRunning()) {
             gamerController.stop("Switched mode");
         }
+        if (randomBounceController != null && randomBounceController.isRunning()) {
+            randomBounceController.stop("Switched mode");
+        }
         if (keepAwakeController.isRunning()) {
             return true;
         }
         return keepAwakeController.start(host);
+    }
+
+    public synchronized boolean startRandomBounceAutomation(
+            float screenWidth,
+            float screenHeight,
+            float speedPxPerSec,
+            float randomnessIntensity,
+            String targetGamePackage
+    ) {
+        return startRandomBounceAutomation(
+                screenWidth,
+                screenHeight,
+                speedPxPerSec,
+                randomnessIntensity,
+                RandomBounceController.DEFAULT_MARGIN_PX,
+                targetGamePackage
+        );
+    }
+
+    public synchronized boolean startRandomBounceAutomation(
+            float screenWidth,
+            float screenHeight,
+            float speedPxPerSec,
+            float randomnessIntensity,
+            float marginPx,
+            String targetGamePackage
+    ) {
+        if (!serviceConnected || randomBounceController == null) {
+            return false;
+        }
+        if (gamerController != null && gamerController.isRunning()) {
+            gamerController.stop("Switched mode");
+        }
+        if (keepAwakeController != null && keepAwakeController.isRunning()) {
+            keepAwakeController.stop("Switched mode");
+        }
+        if (randomBounceController.isRunning()) {
+            return true;
+        }
+        packageMonitor.startSession(targetGamePackage);
+        boolean started = randomBounceController.start(
+                screenWidth,
+                screenHeight,
+                speedPxPerSec,
+                randomnessIntensity,
+                marginPx
+        );
+        if (!started) {
+            packageMonitor.clearSession();
+        }
+        return started;
+    }
+
+    public synchronized void updateDisplayBounds(float screenWidth, float screenHeight) {
+        if (randomBounceController != null) {
+            randomBounceController.updateDisplayBounds(screenWidth, screenHeight);
+        }
+    }
+
+    public synchronized void updateBounceParameters(float speedPxPerSec, float randomnessIntensity) {
+        if (randomBounceController != null) {
+            randomBounceController.updateParameters(speedPxPerSec, randomnessIntensity);
+        }
     }
 
     public synchronized void stopAutomation(String reason) {
@@ -375,6 +478,9 @@ public class GameAccessibilityService extends AccessibilityService {
         }
         if (keepAwakeController != null && keepAwakeController.isRunning()) {
             keepAwakeController.stop(reason);
+        }
+        if (randomBounceController != null && randomBounceController.isRunning()) {
+            randomBounceController.stop(reason);
         }
         if (packageMonitor != null) {
             packageMonitor.clearSession();
@@ -391,6 +497,9 @@ public class GameAccessibilityService extends AccessibilityService {
         }
         if (keepAwakeController != null) {
             keepAwakeController.emergencyStop(reason);
+        }
+        if (randomBounceController != null) {
+            randomBounceController.emergencyStop(reason);
         }
         if (packageMonitor != null) {
             packageMonitor.clearSession();

@@ -19,15 +19,24 @@ import com.floatcontrol.utils.DeviceUtils;
 
 /**
  * Compact draggable floating controller pill hosting FloatControl title, live RUNNING and
- * NEXT ACTION timers, Start/Stop, Target Setup, Emergency Stop, Close, status indicator,
- * and active mode badge.
+ * NEXT ACTION timers, Random Bounce Mode toggle/tuning, Start/Stop, Target Setup,
+ * Emergency Stop, Close, status indicator, and active mode badge.
  */
 public final class FloatingController implements KeepAwakeController.KeepAwakeHost {
+
+    public static final float SPEED_STEP_PX = 120f;
+    public static final float RANDOMNESS_STEP = 0.15f;
 
     public interface Callback {
         void onToggleStartStop();
 
         void onToggleTargetSetup();
+
+        void onToggleRandomBounceMode();
+
+        void onBounceSpeedDelta(float deltaPxPerSec);
+
+        void onBounceRandomnessDelta(float deltaRandomness);
 
         void onEmergencyStopRequested();
 
@@ -46,6 +55,14 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     private final TextView tvModeBadge;
     private final TextView tvRunningTimer;
     private final TextView tvNextAction;
+    private final TextView btnBounceToggle;
+    private final View bounceParamsRow;
+    private final TextView tvSpeedValue;
+    private final TextView tvRandomValue;
+    private final TextView btnSpeedDown;
+    private final TextView btnSpeedUp;
+    private final TextView btnRandomDown;
+    private final TextView btnRandomUp;
     private final TextView btnToggleRun;
     private final TextView btnTargetSetup;
     private final TextView btnEmergencyStop;
@@ -70,6 +87,14 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         this.tvModeBadge = rootView.findViewById(R.id.tvModeBadge);
         this.tvRunningTimer = rootView.findViewById(R.id.tvRunningTimer);
         this.tvNextAction = rootView.findViewById(R.id.tvNextAction);
+        this.btnBounceToggle = rootView.findViewById(R.id.btnBounceToggle);
+        this.bounceParamsRow = rootView.findViewById(R.id.bounceParamsRow);
+        this.tvSpeedValue = rootView.findViewById(R.id.tvSpeedValue);
+        this.tvRandomValue = rootView.findViewById(R.id.tvRandomValue);
+        this.btnSpeedDown = rootView.findViewById(R.id.btnSpeedDown);
+        this.btnSpeedUp = rootView.findViewById(R.id.btnSpeedUp);
+        this.btnRandomDown = rootView.findViewById(R.id.btnRandomDown);
+        this.btnRandomUp = rootView.findViewById(R.id.btnRandomUp);
         this.btnToggleRun = rootView.findViewById(R.id.btnToggleRun);
         this.btnTargetSetup = rootView.findViewById(R.id.btnTargetSetup);
         this.btnEmergencyStop = rootView.findViewById(R.id.btnEmergencyStop);
@@ -81,12 +106,12 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         int startX = DeviceUtils.clampInt(
                 preferenceManager.getPillX(defaultX),
                 0,
-                Math.max(0, screen.x - DeviceUtils.dpToPx(context, 220))
+                Math.max(0, screen.x - DeviceUtils.dpToPx(context, 240))
         );
         int startY = DeviceUtils.clampInt(
                 preferenceManager.getPillY(defaultY),
                 0,
-                Math.max(0, screen.y - DeviceUtils.dpToPx(context, 120))
+                Math.max(0, screen.y - DeviceUtils.dpToPx(context, 150))
         );
 
         this.layoutParams = windowManager.createOverlayParams(
@@ -129,12 +154,33 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
             boolean isTargetSetupActive,
             AutomationTimer.StatusSnapshot snapshot
     ) {
-        if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
-            tvModeBadge.setText(R.string.pill_mode_awake);
+        if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            tvModeBadge.setText(R.string.pill_mode_bounce);
             btnTargetSetup.setAlpha(0.55f);
+            btnBounceToggle.setText(R.string.pill_bounce_on);
+            btnBounceToggle.setBackgroundResource(R.drawable.bg_badge_ok);
+            btnBounceToggle.setTextColor(context.getColor(R.color.accent_green));
+            bounceParamsRow.setVisibility(View.VISIBLE);
+            tvSpeedValue.setText(context.getString(
+                    R.string.pill_speed_fmt,
+                    Math.round(preferenceManager.getBounceSpeedPx())
+            ));
+            tvRandomValue.setText(context.getString(
+                    R.string.pill_random_fmt,
+                    Math.round(preferenceManager.getBounceRandomness() * 100f)
+            ));
         } else {
-            tvModeBadge.setText(R.string.pill_mode_gamer);
-            btnTargetSetup.setAlpha(1.0f);
+            if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
+                tvModeBadge.setText(R.string.pill_mode_awake);
+                btnTargetSetup.setAlpha(0.55f);
+            } else {
+                tvModeBadge.setText(R.string.pill_mode_gamer);
+                btnTargetSetup.setAlpha(1.0f);
+            }
+            btnBounceToggle.setText(R.string.pill_bounce_off);
+            btnBounceToggle.setBackgroundResource(R.drawable.bg_button_secondary);
+            btnBounceToggle.setTextColor(context.getColor(R.color.text_secondary));
+            bounceParamsRow.setVisibility(View.GONE);
         }
 
         if (isRunning) {
@@ -190,8 +236,8 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
             return;
         }
         Point screen = DeviceUtils.getScreenSize(context);
-        int pillWidth = rootView.getWidth() > 0 ? rootView.getWidth() : DeviceUtils.dpToPx(context, 220);
-        int pillHeight = rootView.getHeight() > 0 ? rootView.getHeight() : DeviceUtils.dpToPx(context, 120);
+        int pillWidth = rootView.getWidth() > 0 ? rootView.getWidth() : DeviceUtils.dpToPx(context, 240);
+        int pillHeight = rootView.getHeight() > 0 ? rootView.getHeight() : DeviceUtils.dpToPx(context, 150);
 
         layoutParams.x = DeviceUtils.clampInt(layoutParams.x, 0, Math.max(0, screen.x - pillWidth));
         layoutParams.y = DeviceUtils.clampInt(layoutParams.y, 0, Math.max(0, screen.y - pillHeight));
@@ -213,6 +259,36 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
 
     @SuppressLint("ClickableViewAccessibility")
     private void bindInteractions() {
+        btnBounceToggle.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onToggleRandomBounceMode();
+            }
+        });
+
+        btnSpeedDown.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onBounceSpeedDelta(-SPEED_STEP_PX);
+            }
+        });
+
+        btnSpeedUp.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onBounceSpeedDelta(SPEED_STEP_PX);
+            }
+        });
+
+        btnRandomDown.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onBounceRandomnessDelta(-RANDOMNESS_STEP);
+            }
+        });
+
+        btnRandomUp.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onBounceRandomnessDelta(RANDOMNESS_STEP);
+            }
+        });
+
         btnToggleRun.setOnClickListener(v -> {
             if (callback != null) {
                 callback.onToggleStartStop();
@@ -268,10 +344,10 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
                             Point screen = DeviceUtils.getScreenSize(context);
                             int pillWidth = rootView.getWidth() > 0
                                     ? rootView.getWidth()
-                                    : DeviceUtils.dpToPx(context, 220);
+                                    : DeviceUtils.dpToPx(context, 240);
                             int pillHeight = rootView.getHeight() > 0
                                     ? rootView.getHeight()
-                                    : DeviceUtils.dpToPx(context, 120);
+                                    : DeviceUtils.dpToPx(context, 150);
 
                             layoutParams.x = DeviceUtils.clampInt(
                                     startParamX + Math.round(dx),

@@ -18,6 +18,7 @@ import android.widget.Toast;
 import com.floatcontrol.MainActivity;
 import com.floatcontrol.R;
 import com.floatcontrol.automation.AutomationTimer;
+import com.floatcontrol.automation.RandomBounceController;
 import com.floatcontrol.overlay.FloatingController;
 import com.floatcontrol.overlay.OverlayWindowManager;
 import com.floatcontrol.overlay.TargetMarker;
@@ -131,6 +132,11 @@ public class OverlayService extends Service implements
         if (jumpMarker != null) {
             jumpMarker.reclampToScreen();
         }
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            Point screen = DeviceUtils.getScreenSize(this);
+            accessibilityService.updateDisplayBounds(screen.x, screen.y);
+        }
     }
 
     @Override
@@ -174,6 +180,16 @@ public class OverlayService extends Service implements
         boolean started;
         if (currentMode == PreferenceManager.MODE_KEEP_AWAKE) {
             started = accessibilityService.startKeepAwakeAutomation(floatingController);
+        } else if (currentMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            Point screen = DeviceUtils.getScreenSize(this);
+            started = accessibilityService.startRandomBounceAutomation(
+                    screen.x,
+                    screen.y,
+                    preferenceManager.getBounceSpeedPx(),
+                    preferenceManager.getBounceRandomness(),
+                    preferenceManager.getBounceMarginPx(),
+                    preferenceManager.getTargetGamePackage()
+            );
         } else {
             Point screen = DeviceUtils.getScreenSize(this);
             float defaultMoveX = screen.x * 0.25f;
@@ -211,16 +227,71 @@ public class OverlayService extends Service implements
     @Override
     public void onToggleTargetSetup() {
         currentMode = preferenceManager.getSelectedMode();
+        boolean quiet = preferenceManager.isLowDistractionMode();
         if (currentMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            Toast.makeText(this, R.string.toast_mode2_no_targets, Toast.LENGTH_SHORT).show();
+            if (!quiet) {
+                Toast.makeText(this, R.string.toast_mode2_no_targets, Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (currentMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            if (!quiet) {
+                Toast.makeText(this, R.string.toast_mode3_no_targets, Toast.LENGTH_SHORT).show();
+            }
             return;
         }
 
         if (targetSetupActive) {
             saveAndHideTargetMarkers();
-            Toast.makeText(this, R.string.toast_targets_saved, Toast.LENGTH_SHORT).show();
+            if (!quiet) {
+                Toast.makeText(this, R.string.toast_targets_saved, Toast.LENGTH_SHORT).show();
+            }
         } else {
             showTargetMarkers();
+        }
+        refreshStateUi(isAutomationRunning());
+    }
+
+    @Override
+    public void onToggleRandomBounceMode() {
+        if (isAutomationRunning()) {
+            GameAccessibilityService.triggerEmergencyStop(this, "Mode switched");
+        }
+        if (targetSetupActive) {
+            hideTargetMarkersOnly();
+            targetSetupActive = false;
+        }
+        int active = preferenceManager.getSelectedMode();
+        int nextMode = (active == PreferenceManager.MODE_RANDOM_BOUNCE)
+                ? preferenceManager.getLastNonBounceMode()
+                : PreferenceManager.MODE_RANDOM_BOUNCE;
+        preferenceManager.setSelectedMode(nextMode);
+        refreshStateUi(isAutomationRunning());
+        if (floatingController != null) {
+            floatingController.reclampToScreen();
+        }
+    }
+
+    @Override
+    public void onBounceSpeedDelta(float deltaPxPerSec) {
+        float updated = RandomBounceController.clampSpeed(preferenceManager.getBounceSpeedPx() + deltaPxPerSec);
+        preferenceManager.setBounceSpeedPx(updated);
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            accessibilityService.updateBounceParameters(updated, preferenceManager.getBounceRandomness());
+        }
+        refreshStateUi(isAutomationRunning());
+    }
+
+    @Override
+    public void onBounceRandomnessDelta(float deltaRandomness) {
+        float updated = RandomBounceController.clampRandomness(
+                preferenceManager.getBounceRandomness() + deltaRandomness
+        );
+        preferenceManager.setBounceRandomness(updated);
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            accessibilityService.updateBounceParameters(preferenceManager.getBounceSpeedPx(), updated);
         }
         refreshStateUi(isAutomationRunning());
     }
@@ -438,10 +509,13 @@ public class OverlayService extends Service implements
         if (nm == null) {
             return;
         }
+        int importance = preferenceManager.isLowDistractionMode()
+                ? NotificationManager.IMPORTANCE_MIN
+                : NotificationManager.IMPORTANCE_LOW;
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
+                importance
         );
         channel.setDescription(getString(R.string.notification_channel_desc));
         channel.setShowBadge(false);
@@ -488,6 +562,10 @@ public class OverlayService extends Service implements
             bodyRes = running
                     ? R.string.notification_body_awake_running
                     : R.string.notification_body_awake_idle;
+        } else if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            bodyRes = running
+                    ? R.string.notification_body_bounce_running
+                    : R.string.notification_body_bounce_idle;
         } else {
             bodyRes = running
                     ? R.string.notification_body_gamer_running
