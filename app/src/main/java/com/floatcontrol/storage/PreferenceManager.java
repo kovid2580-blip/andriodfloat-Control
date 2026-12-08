@@ -5,11 +5,15 @@ import android.content.SharedPreferences;
 
 import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.movement.RandomBounceEngine;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.shared.validation.InputValidator;
 
 /**
- * Lightweight MODE_PRIVATE SharedPreferences wrapper for FloatControl configuration
- * and validated screen coordinates, delegating validation to shared InputValidator.
+ * Lightweight MODE_PRIVATE SharedPreferences wrapper for FloatControl
+ * configuration
+ * and validated screen coordinates, delegating validation to shared
+ * InputValidator.
  * Never stores PINs or authentication material.
  */
 public final class PreferenceManager {
@@ -39,6 +43,8 @@ public final class PreferenceManager {
     public static final String KEY_PILL_X = "pill_x";
     public static final String KEY_PILL_Y = "pill_y";
     public static final String KEY_PIN_LOCK_TIMEOUT_MS = "pin_lock_timeout_ms";
+    public static final String KEY_SESSION_TIMER_PRESET = "session_timer_preset";
+    public static final String KEY_SESSION_TIMER_CUSTOM_MINUTES = "session_timer_custom_minutes";
 
     private final SharedPreferences prefs;
 
@@ -137,8 +143,7 @@ public final class PreferenceManager {
                 jumpX,
                 jumpY,
                 MAX_REASONABLE_COORDINATE,
-                MAX_REASONABLE_COORDINATE
-        );
+                MAX_REASONABLE_COORDINATE);
     }
 
     public boolean saveTargets(
@@ -147,8 +152,7 @@ public final class PreferenceManager {
             float jumpX,
             float jumpY,
             float maxX,
-            float maxY
-    ) {
+            float maxY) {
         if (!isValidCoordinate(moveX, maxX)
                 || !isValidCoordinate(moveY, maxY)
                 || !isValidCoordinate(jumpX, maxX)
@@ -208,6 +212,37 @@ public final class PreferenceManager {
 
     public void setPinLockTimeoutMs(long timeoutMs) {
         prefs.edit().putLong(KEY_PIN_LOCK_TIMEOUT_MS, InputValidator.clampLockTimeoutMs(timeoutMs)).apply();
+    }
+
+    public SessionTimerConfig getSessionTimerConfig() {
+        String presetName = prefs.getString(
+                KEY_SESSION_TIMER_PRESET,
+                SessionDuration.Preset.UNLIMITED.name()
+        );
+        SessionDuration.Preset preset = SessionDuration.Preset.fromName(presetName);
+        int customMins = prefs.getInt(KEY_SESSION_TIMER_CUSTOM_MINUTES, 0);
+        return new SessionTimerConfig(preset, customMins);
+    }
+
+    public void setSessionTimerConfig(SessionTimerConfig config) {
+        SessionTimerConfig safe = config == null ? new SessionTimerConfig() : config;
+        SessionDuration.Preset preset = safe.preset == null
+                ? SessionDuration.Preset.UNLIMITED
+                : safe.preset;
+        int customMins = SessionDuration.isValidCustomMinutes(safe.customMinutes)
+                ? safe.customMinutes
+                : 0;
+        if (preset == SessionDuration.Preset.CUSTOM && customMins <= 0) {
+            preset = SessionDuration.Preset.UNLIMITED;
+        }
+        prefs.edit()
+                .putString(KEY_SESSION_TIMER_PRESET, preset.name())
+                .putInt(KEY_SESSION_TIMER_CUSTOM_MINUTES, customMins)
+                .apply();
+    }
+
+    public SessionDuration getSessionDuration() {
+        return getSessionTimerConfig().toSessionDuration();
     }
 
     public void clearAllConfiguration() {

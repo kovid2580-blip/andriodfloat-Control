@@ -2,6 +2,8 @@ package com.floatcontrol.desktop.security;
 
 import com.floatcontrol.desktop.windows.WindowsPlatformInfo;
 import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.shared.validation.InputValidator;
 
 import java.io.IOException;
@@ -73,6 +75,11 @@ public final class DesktopConfigStore {
             loaded.pinLockTimeoutMs = InputValidator.clampLockTimeoutMs(
                     parseLong(props.getProperty("pin_lock_timeout_ms"), FloatControlConfig.DEFAULT_LOCK_TIMEOUT_MS)
             );
+            SessionDuration.Preset preset = SessionDuration.Preset.fromName(
+                    props.getProperty("session_timer_preset", SessionDuration.Preset.UNLIMITED.name())
+            );
+            int customMins = parseInt(props.getProperty("session_timer_custom_minutes"), 0);
+            loaded.sessionTimer = new SessionTimerConfig(preset, customMins);
 
             this.useCustomStartPosition = Boolean.parseBoolean(props.getProperty("use_custom_start", "false"));
             float sx = parseFloat(props.getProperty("custom_start_x"), 200f);
@@ -109,6 +116,9 @@ public final class DesktopConfigStore {
             props.setProperty("start_on_login", Boolean.toString(config.startOnLogin));
             props.setProperty("multi_monitor_enabled", Boolean.toString(config.multiMonitorEnabled));
             props.setProperty("pin_lock_timeout_ms", Long.toString(InputValidator.clampLockTimeoutMs(config.pinLockTimeoutMs)));
+            SessionTimerConfig stc = config.sessionTimer != null ? config.sessionTimer : new SessionTimerConfig();
+            props.setProperty("session_timer_preset", stc.preset.name());
+            props.setProperty("session_timer_custom_minutes", Integer.toString(stc.customMinutes));
             props.setProperty("use_custom_start", Boolean.toString(useCustomStartPosition));
             props.setProperty("custom_start_x", Float.toString(customStartX));
             props.setProperty("custom_start_y", Float.toString(customStartY));
@@ -126,6 +136,22 @@ public final class DesktopConfigStore {
 
     public synchronized FloatControlConfig getConfig() {
         return config;
+    }
+
+    public synchronized SessionDuration getSessionDuration() {
+        if (config.sessionTimer == null) {
+            config.sessionTimer = new SessionTimerConfig();
+        }
+        return config.sessionTimer.toSessionDuration();
+    }
+
+    public synchronized void setSessionTimerConfig(SessionTimerConfig timerConfig) {
+        if (timerConfig == null) {
+            config.sessionTimer = new SessionTimerConfig();
+        } else {
+            config.sessionTimer = new SessionTimerConfig(timerConfig.preset, timerConfig.customMinutes);
+        }
+        save();
     }
 
     public synchronized void setSelectedMode(int mode) {

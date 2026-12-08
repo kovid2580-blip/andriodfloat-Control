@@ -3,6 +3,8 @@ package com.floatcontrol.desktop;
 import com.floatcontrol.desktop.diagnostics.DesktopDiagnosticsService;
 import com.floatcontrol.desktop.security.DesktopConfigStore;
 import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -43,9 +45,15 @@ public class DesktopConfigAndDiagnosticsTest {
         assertEquals(0.6f, reloaded.getConfig().bounceRandomness, 0.01f);
         assertTrue(reloaded.isUseCustomStartPosition());
         assertEquals(450f, reloaded.getCustomStartX(), 0.01f);
+        assertTrue(reloaded.getSessionDuration().isUnlimited());
 
-        reloaded.clearAll();
+        reloaded.setSessionTimerConfig(new SessionTimerConfig(SessionDuration.Preset.CUSTOM, 25));
+        DesktopConfigStore reloadedTimer = new DesktopConfigStore(cfgFile);
+        assertEquals(25, reloadedTimer.getSessionDuration().getMinutes());
+
+        reloadedTimer.clearAll();
         assertFalse(Files.exists(cfgFile));
+        assertTrue(reloadedTimer.getSessionDuration().isUnlimited());
     }
 
     @Test

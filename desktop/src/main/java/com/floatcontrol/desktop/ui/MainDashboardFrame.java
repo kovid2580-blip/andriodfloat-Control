@@ -10,6 +10,10 @@ import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.diagnostics.FramePerformanceTracker;
 import com.floatcontrol.shared.diagnostics.InputDiagnosticsTracker;
 import com.floatcontrol.shared.timers.AutomationTimerCalculator;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionState;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
+import com.floatcontrol.shared.timers.SessionTimerLogic;
 import com.floatcontrol.shared.validation.InputValidator;
 
 import java.awt.BorderLayout;
@@ -88,6 +92,24 @@ public final class MainDashboardFrame extends JFrame {
     };
     private static final long[] TIMEOUT_VALUES = {0L, 30_000L, 60_000L, 300_000L, 900_000L};
     private static final String[] SHORTCUT_OPTIONS = {"Ctrl+Shift+S", "F12", "Escape"};
+    private static final SessionDuration.Preset[] DURATION_PRESETS = {
+            SessionDuration.Preset.UNLIMITED,
+            SessionDuration.Preset.MINUTES_15,
+            SessionDuration.Preset.MINUTES_30,
+            SessionDuration.Preset.HOURS_1,
+            SessionDuration.Preset.HOURS_2,
+            SessionDuration.Preset.HOURS_3,
+            SessionDuration.Preset.CUSTOM
+    };
+    private static final String[] DURATION_LABELS = {
+            "Unlimited (Default)",
+            "15 minutes",
+            "30 minutes",
+            "1 hour",
+            "2 hours",
+            "3 hours",
+            "Custom duration"
+    };
 
     private final DesktopConfigStore configStore;
     private final WindowsPinManager pinManager;
@@ -98,12 +120,21 @@ public final class MainDashboardFrame extends JFrame {
     private final JLabel lblOverviewStatus = new JLabel();
     private final JLabel lblOverviewMode = new JLabel();
     private final JLabel lblOverviewRunning = new JLabel("00:00:00");
+    private final JLabel lblOverviewSessionTimer = new JLabel("Unlimited Session");
     private final JLabel lblOverviewNext = new JLabel("STOPPED");
     private final JLabel lblOverviewMonitor = new JLabel();
+    private final JLabel lblSessionNotice = new JLabel(" ");
     private final JButton btnOverviewStartStop = makePrimaryButton("Start Automation");
+    private final JButton btnOverviewStop = makeSecondaryButton("Stop");
 
     private final JRadioButton rbBounceMode = new JRadioButton("Mode 3: Random Bounce Movement");
     private final JRadioButton rbKeepAwakeMode = new JRadioButton("Mode 2: Keep-Awake Micro-Cursor (30s)");
+    private final JComboBox<String> cbSessionDuration = new JComboBox<>(DURATION_LABELS);
+    private final JTextField tfCustomMinutes = new JTextField(6);
+    private final JButton btnApplyCustomMinutes = makePrimaryButton("Apply");
+    private final JLabel lblSelectedDuration = new JLabel("Selected: Unlimited Session");
+    private final JLabel lblCustomDurationError = new JLabel(" ");
+    private final JPanel customDurationPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     private final JSlider slSpeed = new JSlider(80, 1600, 360);
     private final JLabel lblSpeedVal = new JLabel();
     private final JSlider slRandomness = new JSlider(0, 100, 35);
@@ -263,7 +294,7 @@ public final class MainDashboardFrame extends JFrame {
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
         JPanel statusCard = createCardPanel("Session & Live Timers");
-        JPanel grid = new JPanel(new GridLayout(5, 2, 10, 8));
+        JPanel grid = new JPanel(new GridLayout(6, 2, 10, 8));
         grid.setOpaque(false);
         grid.add(makeMutedLabel("Automation State:"));
         grid.add(lblOverviewStatus);
@@ -273,6 +304,10 @@ public final class MainDashboardFrame extends JFrame {
         lblOverviewRunning.setFont(new Font(Font.MONOSPACED, Font.BOLD, 15));
         lblOverviewRunning.setForeground(ThemePalette.TEXT_PRIMARY);
         grid.add(lblOverviewRunning);
+        grid.add(makeMutedLabel("Automation Duration / Remaining:"));
+        lblOverviewSessionTimer.setFont(new Font(Font.MONOSPACED, Font.BOLD, 14));
+        lblOverviewSessionTimer.setForeground(ThemePalette.ACCENT_PRIMARY);
+        grid.add(lblOverviewSessionTimer);
         grid.add(makeMutedLabel("Next Action Countdown:"));
         lblOverviewNext.setFont(new Font(Font.MONOSPACED, Font.BOLD, 15));
         lblOverviewNext.setForeground(ThemePalette.TEXT_SECONDARY);
@@ -280,11 +315,22 @@ public final class MainDashboardFrame extends JFrame {
         grid.add(makeMutedLabel("Connected Displays:"));
         lblOverviewMonitor.setForeground(ThemePalette.TEXT_SECONDARY);
         grid.add(lblOverviewMonitor);
-        statusCard.add(grid, BorderLayout.CENTER);
+
+        JPanel statusBody = new JPanel(new BorderLayout(0, 6));
+        statusBody.setOpaque(false);
+        statusBody.add(grid, BorderLayout.CENTER);
+        lblSessionNotice.setForeground(ThemePalette.ACCENT_AMBER);
+        lblSessionNotice.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        statusBody.add(lblSessionNotice, BorderLayout.SOUTH);
+        statusCard.add(statusBody, BorderLayout.CENTER);
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
         actionRow.setOpaque(false);
         btnOverviewStartStop.addActionListener(e -> toggleAutomation());
+        btnOverviewStop.addActionListener(e -> {
+            automationService.stop("Stopped from dashboard");
+            refreshDynamicStatus();
+        });
         JButton btnShowFloating = makeSecondaryButton("Show Floating Controller");
         btnShowFloating.addActionListener(e -> {
             if (appCallbacks != null) {
@@ -298,6 +344,7 @@ public final class MainDashboardFrame extends JFrame {
             }
         });
         actionRow.add(btnOverviewStartStop);
+        actionRow.add(btnOverviewStop);
         actionRow.add(btnShowFloating);
         actionRow.add(btnExitApp);
         statusCard.add(actionRow, BorderLayout.SOUTH);
@@ -397,7 +444,41 @@ public final class MainDashboardFrame extends JFrame {
 
         bounceCard.add(form, BorderLayout.CENTER);
 
-        panel.add(modeCard, BorderLayout.NORTH);
+        JPanel durationCard = createCardPanel("Automation Duration (Unlimited Default)");
+        JPanel durationBody = new JPanel(new GridLayout(3, 1, 4, 6));
+        durationBody.setOpaque(false);
+        lblSelectedDuration.setForeground(ThemePalette.TEXT_PRIMARY);
+        lblSelectedDuration.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+
+        JPanel presetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        presetRow.setOpaque(false);
+        presetRow.add(makeMutedLabel("Duration:"));
+        cbSessionDuration.addActionListener(e -> onDurationPresetChanged());
+        presetRow.add(cbSessionDuration);
+
+        customDurationPanel.setOpaque(false);
+        customDurationPanel.add(makeMutedLabel("Minutes (1-1440):"));
+        tfCustomMinutes.setBackground(ThemePalette.BG_ELEVATED);
+        tfCustomMinutes.setForeground(ThemePalette.TEXT_PRIMARY);
+        tfCustomMinutes.setCaretColor(ThemePalette.TEXT_PRIMARY);
+        btnApplyCustomMinutes.addActionListener(e -> applyCustomMinutes());
+        lblCustomDurationError.setForeground(ThemePalette.ACCENT_RED);
+        customDurationPanel.add(tfCustomMinutes);
+        customDurationPanel.add(btnApplyCustomMinutes);
+        customDurationPanel.add(lblCustomDurationError);
+        customDurationPanel.setVisible(false);
+
+        durationBody.add(lblSelectedDuration);
+        durationBody.add(presetRow);
+        durationBody.add(customDurationPanel);
+        durationCard.add(durationBody, BorderLayout.CENTER);
+
+        JPanel topStack = new JPanel(new BorderLayout(0, 12));
+        topStack.setOpaque(false);
+        topStack.add(modeCard, BorderLayout.NORTH);
+        topStack.add(durationCard, BorderLayout.SOUTH);
+
+        panel.add(topStack, BorderLayout.NORTH);
         panel.add(bounceCard, BorderLayout.CENTER);
         return panel;
     }
@@ -703,9 +784,70 @@ public final class MainDashboardFrame extends JFrame {
                 }
             }
             cbTimeout.setSelectedIndex(timeoutIdx);
+
+            SessionTimerConfig stc = cfg.sessionTimer != null ? cfg.sessionTimer : new SessionTimerConfig();
+            int durIdx = 0;
+            for (int i = 0; i < DURATION_PRESETS.length; i++) {
+                if (DURATION_PRESETS[i] == stc.preset) {
+                    durIdx = i;
+                    break;
+                }
+            }
+            cbSessionDuration.setSelectedIndex(durIdx);
+            customDurationPanel.setVisible(stc.preset == SessionDuration.Preset.CUSTOM);
+            if (stc.customMinutes > 0) {
+                tfCustomMinutes.setText(Integer.toString(stc.customMinutes));
+            } else {
+                tfCustomMinutes.setText("");
+            }
+            lblCustomDurationError.setText(" ");
+            lblSelectedDuration.setText("Selected: " + configStore.getSessionDuration().getDisplayLabel());
         } finally {
             syncingControls = false;
         }
+    }
+
+    private void onDurationPresetChanged() {
+        if (syncingControls) {
+            return;
+        }
+        pinManager.touchActivity();
+        int idx = cbSessionDuration.getSelectedIndex();
+        if (idx < 0 || idx >= DURATION_PRESETS.length) {
+            return;
+        }
+        SessionDuration.Preset chosen = DURATION_PRESETS[idx];
+        lblCustomDurationError.setText(" ");
+        if (chosen == SessionDuration.Preset.CUSTOM) {
+            customDurationPanel.setVisible(true);
+            SessionTimerConfig current = configStore.getConfig().sessionTimer;
+            if (current != null && SessionDuration.isValidCustomMinutes(current.customMinutes)) {
+                configStore.setSessionTimerConfig(
+                        new SessionTimerConfig(SessionDuration.Preset.CUSTOM, current.customMinutes)
+                );
+                tfCustomMinutes.setText(Integer.toString(current.customMinutes));
+            }
+        } else {
+            customDurationPanel.setVisible(false);
+            configStore.setSessionTimerConfig(new SessionTimerConfig(chosen, 0));
+        }
+        lblSelectedDuration.setText("Selected: " + configStore.getSessionDuration().getDisplayLabel());
+        refreshDynamicStatus();
+    }
+
+    private void applyCustomMinutes() {
+        pinManager.touchActivity();
+        SessionDuration parsed = SessionDuration.parseCustomInput(tfCustomMinutes.getText());
+        if (parsed == null) {
+            lblCustomDurationError.setText("Enter 1 to 1440 minutes.");
+            return;
+        }
+        lblCustomDurationError.setText(" ");
+        configStore.setSessionTimerConfig(
+                new SessionTimerConfig(SessionDuration.Preset.CUSTOM, parsed.getMinutes())
+        );
+        lblSelectedDuration.setText("Selected: " + configStore.getSessionDuration().getDisplayLabel());
+        refreshDynamicStatus();
     }
 
     public void toggleAutomation() {
@@ -714,12 +856,14 @@ public final class MainDashboardFrame extends JFrame {
             return;
         }
         pinManager.touchActivity();
+        lblSessionNotice.setText(" ");
         if (automationService.isRunning()) {
             automationService.stop("Stopped by user");
         } else {
             FloatControlConfig cfg = configStore.getConfig();
+            SessionDuration sessionDuration = configStore.getSessionDuration();
             if (cfg.selectedMode == FloatControlConfig.MODE_KEEP_AWAKE) {
-                automationService.startKeepAwakeMicroCursor(cfg.lowDistractionMode);
+                automationService.startKeepAwakeMicroCursor(cfg.lowDistractionMode, sessionDuration);
             } else {
                 automationService.startRandomBounce(
                         cfg.bounceSpeedPx,
@@ -729,7 +873,8 @@ public final class MainDashboardFrame extends JFrame {
                         cfg.lowDistractionMode,
                         configStore.isUseCustomStartPosition(),
                         configStore.getCustomStartX(),
-                        configStore.getCustomStartY()
+                        configStore.getCustomStartY(),
+                        sessionDuration
                 );
             }
         }
@@ -738,6 +883,7 @@ public final class MainDashboardFrame extends JFrame {
 
     public void triggerEmergencyStop() {
         stopFrameMonitor();
+        lblSessionNotice.setText(" ");
         automationService.emergencyStop("Emergency stop triggered");
         refreshDynamicStatus();
     }
@@ -758,11 +904,21 @@ public final class MainDashboardFrame extends JFrame {
             lblOverviewStatus.setText("ACTIVE");
             lblOverviewStatus.setForeground(ThemePalette.ACCENT_GREEN);
             btnOverviewStartStop.setText("Stop Automation");
+            btnOverviewStop.setEnabled(true);
+            lblOverviewSessionTimer.setText(snap.unlimitedSession
+                    ? SessionTimerLogic.LABEL_UNLIMITED
+                    : ("Remaining: " + snap.getFormattedSessionRemaining()));
+            lblSessionNotice.setText(" ");
         } else {
             uiRefreshTimer.stop();
             lblOverviewStatus.setText("STOPPED");
             lblOverviewStatus.setForeground(ThemePalette.ACCENT_RED);
             btnOverviewStartStop.setText("Start Automation");
+            btnOverviewStop.setEnabled(false);
+            lblOverviewSessionTimer.setText(configStore.getSessionDuration().getDisplayLabel());
+            if (snap.sessionStatus == SessionState.Status.EXPIRED) {
+                lblSessionNotice.setText(SessionTimerLogic.MSG_SESSION_EXPIRED);
+            }
         }
         lblOverviewMode.setText(modeLabel);
         lblOverviewMode.setForeground(ThemePalette.TEXT_PRIMARY);

@@ -2,6 +2,7 @@ package com.floatcontrol.shared.validation;
 
 import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.movement.RandomBounceEngine;
+import com.floatcontrol.shared.timers.SessionDuration;
 
 /**
  * Shared pure-Java input, coordinate, and configuration validation helpers.
@@ -71,5 +72,9 @@ public final class InputValidator {
 
     public static String sanitizeIdentifier(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    public static SessionDuration parseCustomSessionDuration(String rawMinutes) {
+        return SessionDuration.parseCustomInput(rawMinutes);
     }
 }

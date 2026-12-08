@@ -1,6 +1,7 @@
 package com.floatcontrol.shared.configuration;
 
 import com.floatcontrol.shared.movement.RandomBounceEngine;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 
 /**
  * Shared configuration model and mode constants across FloatControl Android and Windows builds.
@@ -35,4 +36,5 @@ public final class FloatControlConfig {
     public boolean multiMonitorEnabled = true;
     public long pinLockTimeoutMs = DEFAULT_LOCK_TIMEOUT_MS;
     public String targetPackage = "";
+    public SessionTimerConfig sessionTimer = new SessionTimerConfig();
 }

@@ -5,6 +5,9 @@ import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.movement.MovementBounds;
 import com.floatcontrol.shared.movement.RandomBounceEngine;
 import com.floatcontrol.shared.timers.AutomationTimerCalculator;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionState;
+import com.floatcontrol.shared.timers.SessionTimerLogic;
 import com.floatcontrol.shared.timers.TimeSource;
 
 import java.security.SecureRandom;
@@ -17,9 +20,10 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Windows desktop automation engine powered by shared RandomBounceEngine and AutomationTimerCalculator.
- * Runs a single scheduled thread ONLY while active; cancels all callbacks immediately on Stop or
- * Emergency Stop.
+ * Windows desktop automation engine powered by shared RandomBounceEngine,
+ * AutomationTimerCalculator, and SessionTimerLogic (Unlimited default or optional timed duration).
+ * Runs a single scheduled thread ONLY while active; cancels all callbacks immediately on
+ * Stop, Emergency Stop, or Timer Expiration.
  */
 public final class DesktopAutomationService {
 
@@ -39,16 +43,18 @@ public final class DesktopAutomationService {
     private final BoundsProvider boundsProvider;
     private final TimeSource timeSource;
     private final RandomBounceEngine bounceEngine;
+    private final SessionTimerLogic sessionTimerLogic;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> activeFuture;
+    private ScheduledFuture<?> expirationFuture;
 
     private boolean running;
     private int activeMode;
     private boolean executingStep;
     private long sessionId;
-    private long sessionStartElapsedMs;
+    private SessionState sessionState = SessionState.idle(SessionDuration.unlimited());
     private long lastTickElapsedMs;
     private long nextActionDeadlineElapsedMs;
     private boolean multiMonitorEnabled = true;
@@ -76,6 +82,7 @@ public final class DesktopAutomationService {
         this.boundsProvider = boundsProvider;
         this.timeSource = timeSource;
         this.bounceEngine = new RandomBounceEngine(random);
+        this.sessionTimerLogic = new SessionTimerLogic(timeSource);
     }
 
     public void addListener(Listener listener) {
@@ -93,18 +100,40 @@ public final class DesktopAutomationService {
     }
 
     public synchronized AutomationTimerCalculator.StatusSnapshot getStatusSnapshot() {
+        if (running && sessionTimerLogic.isDeadlineReached(sessionState)) {
+            expireSessionInternal(sessionState.sessionId);
+        }
         if (!running) {
-            return new AutomationTimerCalculator.StatusSnapshot(false, 0, false, 0L, 0L);
+            return new AutomationTimerCalculator.StatusSnapshot(
+                    false,
+                    0,
+                    false,
+                    0L,
+                    0L,
+                    sessionState.isUnlimited(),
+                    0L,
+                    sessionState.status
+            );
         }
         long now = timeSource.elapsedRealtimeMs();
-        long elapsed = sessionStartElapsedMs > 0L ? Math.max(0L, now - sessionStartElapsedMs) : 0L;
+        long elapsed = sessionTimerLogic.getElapsedMs(sessionState);
         long remaining = AutomationTimerCalculator.computeRemainingMs(
                 true,
                 executingStep,
                 nextActionDeadlineElapsedMs,
                 now
         );
-        return new AutomationTimerCalculator.StatusSnapshot(true, activeMode, executingStep, elapsed, remaining);
+        long sessionRemaining = sessionTimerLogic.getRemainingMs(sessionState);
+        return new AutomationTimerCalculator.StatusSnapshot(
+                true,
+                activeMode,
+                executingStep,
+                elapsed,
+                remaining,
+                sessionState.isUnlimited(),
+                sessionRemaining,
+                sessionState.status
+        );
     }
 
     public synchronized float getCurrentX() {
@@ -125,7 +154,31 @@ public final class DesktopAutomationService {
             float startX,
             float startY
     ) {
-        stopInternal("Restarting", false);
+        return startRandomBounce(
+                speedPxPerSec,
+                randomnessIntensity,
+                marginPx,
+                multiMonitor,
+                lowDistraction,
+                useCustomStart,
+                startX,
+                startY,
+                SessionDuration.unlimited()
+        );
+    }
+
+    public synchronized boolean startRandomBounce(
+            float speedPxPerSec,
+            float randomnessIntensity,
+            float marginPx,
+            boolean multiMonitor,
+            boolean lowDistraction,
+            boolean useCustomStart,
+            float startX,
+            float startY,
+            SessionDuration sessionDuration
+    ) {
+        stopInternal("Restarting", false, false);
 
         this.multiMonitorEnabled = multiMonitor;
         this.marginPx = marginPx;
@@ -138,18 +191,21 @@ public final class DesktopAutomationService {
             bounceEngine.start(bounds, speedPxPerSec, randomnessIntensity);
         }
 
-        long now = timeSource.elapsedRealtimeMs();
+        SessionDuration safeDuration = sessionDuration == null ? SessionDuration.unlimited() : sessionDuration;
+        sessionState = sessionTimerLogic.startSession(safeDuration);
+        long now = sessionState.startElapsedMs;
         sessionId++;
         final long activeSessionId = sessionId;
+        final long activeTimerSessionId = sessionState.sessionId;
         running = true;
         activeMode = FloatControlConfig.MODE_RANDOM_BOUNCE;
         executingStep = false;
-        sessionStartElapsedMs = now;
         lastTickElapsedMs = now;
         long tickPeriod = lowDistraction ? BOUNCE_TICK_LOW_DISTRACTION_MS : BOUNCE_TICK_NORMAL_MS;
         nextActionDeadlineElapsedMs = now + tickPeriod;
 
         ensureExecutor();
+        scheduleExpirationIfTimed(safeDuration, activeTimerSessionId);
         activeFuture = executor.scheduleAtFixedRate(
                 () -> runBounceTick(activeSessionId, tickPeriod),
                 0L,
@@ -161,19 +217,29 @@ public final class DesktopAutomationService {
     }
 
     public synchronized boolean startKeepAwakeMicroCursor(boolean lowDistraction) {
-        stopInternal("Restarting", false);
+        return startKeepAwakeMicroCursor(lowDistraction, SessionDuration.unlimited());
+    }
+
+    public synchronized boolean startKeepAwakeMicroCursor(
+            boolean lowDistraction,
+            SessionDuration sessionDuration
+    ) {
+        stopInternal("Restarting", false, false);
 
         this.lowDistractionMode = lowDistraction;
-        long now = timeSource.elapsedRealtimeMs();
+        SessionDuration safeDuration = sessionDuration == null ? SessionDuration.unlimited() : sessionDuration;
+        sessionState = sessionTimerLogic.startSession(safeDuration);
+        long now = sessionState.startElapsedMs;
         sessionId++;
         final long activeSessionId = sessionId;
+        final long activeTimerSessionId = sessionState.sessionId;
         running = true;
         activeMode = FloatControlConfig.MODE_KEEP_AWAKE;
         executingStep = false;
-        sessionStartElapsedMs = now;
         nextActionDeadlineElapsedMs = now + KEEP_AWAKE_INTERVAL_MS;
 
         ensureExecutor();
+        scheduleExpirationIfTimed(safeDuration, activeTimerSessionId);
         activeFuture = executor.scheduleAtFixedRate(
                 () -> runKeepAwakeTick(activeSessionId),
                 KEEP_AWAKE_INTERVAL_MS,
@@ -207,22 +273,22 @@ public final class DesktopAutomationService {
     }
 
     public synchronized void stop(String reason) {
-        if (!running && activeFuture == null) {
+        if (!running && activeFuture == null && expirationFuture == null) {
             return;
         }
-        stopInternal(reason == null || reason.isEmpty() ? "Stopped" : reason, true);
+        stopInternal(reason == null || reason.isEmpty() ? "Stopped" : reason, true, false);
     }
 
     /**
      * Immediately halts all movement threads, invalidates active session, clears movement state,
-     * resets countdown, and prevents automatic restart without requiring PIN authentication.
+     * cancels any session timer, and prevents automatic restart without requiring PIN authentication.
      */
     public synchronized void emergencyStop(String reason) {
-        stopInternal(reason == null || reason.isEmpty() ? "Emergency stop" : reason, true);
+        stopInternal(reason == null || reason.isEmpty() ? "Emergency stop" : reason, true, false);
     }
 
     public synchronized void shutdown() {
-        stopInternal("Shutdown", false);
+        stopInternal("Shutdown", false, false);
     }
 
     private void runBounceTick(long expectedSessionId, long tickPeriodMs) {
@@ -230,6 +296,10 @@ public final class DesktopAutomationService {
         int moveY;
         synchronized (this) {
             if (!running || expectedSessionId != sessionId || activeMode != FloatControlConfig.MODE_RANDOM_BOUNCE) {
+                return;
+            }
+            if (sessionTimerLogic.isDeadlineReached(sessionState)) {
+                expireSessionInternal(sessionState.sessionId);
                 return;
             }
             long now = timeSource.elapsedRealtimeMs();
@@ -256,6 +326,10 @@ public final class DesktopAutomationService {
             if (!running || expectedSessionId != sessionId || activeMode != FloatControlConfig.MODE_KEEP_AWAKE) {
                 return;
             }
+            if (sessionTimerLogic.isDeadlineReached(sessionState)) {
+                expireSessionInternal(sessionState.sessionId);
+                return;
+            }
             executingStep = true;
             int[] pos = mouseAdapter.getCursorPosition();
             int offset = keepAwakeToggle ? -1 : 1;
@@ -277,6 +351,27 @@ public final class DesktopAutomationService {
         }
     }
 
+    private void scheduleExpirationIfTimed(SessionDuration duration, long activeTimerSessionId) {
+        if (duration.isUnlimited()) {
+            return;
+        }
+        expirationFuture = executor.schedule(
+                () -> expireSessionInternal(activeTimerSessionId),
+                duration.getDurationMs(),
+                TimeUnit.MILLISECONDS
+        );
+    }
+
+    private synchronized void expireSessionInternal(long expectedTimerSessionId) {
+        if (!running
+                || !sessionState.isRunning()
+                || sessionState.sessionId != expectedTimerSessionId
+                || sessionState.isUnlimited()) {
+            return;
+        }
+        stopInternal(SessionTimerLogic.MSG_SESSION_EXPIRED, true, true);
+    }
+
     private void ensureExecutor() {
         if (executor == null || executor.isShutdown()) {
             executor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -287,17 +382,23 @@ public final class DesktopAutomationService {
         }
     }
 
-    private synchronized void stopInternal(String reason, boolean notify) {
+    private synchronized void stopInternal(String reason, boolean notify, boolean expired) {
         boolean wasRunning = running;
         sessionId++;
         running = false;
         activeMode = 0;
         executingStep = false;
-        sessionStartElapsedMs = 0L;
         lastTickElapsedMs = 0L;
         nextActionDeadlineElapsedMs = 0L;
+        if (sessionState.isRunning()) {
+            sessionState = sessionTimerLogic.stopSession(sessionState, expired, reason);
+        }
         bounceEngine.invalidateAndReset();
 
+        if (expirationFuture != null) {
+            expirationFuture.cancel(false);
+            expirationFuture = null;
+        }
         if (activeFuture != null) {
             activeFuture.cancel(true);
             activeFuture = null;

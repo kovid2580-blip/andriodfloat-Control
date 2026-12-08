@@ -17,6 +17,9 @@ public final class AutomationTimerCalculator {
         public final boolean executing;
         public final long elapsedMs;
         public final long nextActionRemainingMs;
+        public final boolean unlimitedSession;
+        public final long sessionRemainingMs;
+        public final SessionState.Status sessionStatus;
 
         public StatusSnapshot(
                 boolean running,
@@ -25,11 +28,38 @@ public final class AutomationTimerCalculator {
                 long elapsedMs,
                 long nextActionRemainingMs
         ) {
+            this(
+                    running,
+                    activeMode,
+                    executing,
+                    elapsedMs,
+                    nextActionRemainingMs,
+                    true,
+                    0L,
+                    running ? SessionState.Status.RUNNING : SessionState.Status.IDLE
+            );
+        }
+
+        public StatusSnapshot(
+                boolean running,
+                int activeMode,
+                boolean executing,
+                long elapsedMs,
+                long nextActionRemainingMs,
+                boolean unlimitedSession,
+                long sessionRemainingMs,
+                SessionState.Status sessionStatus
+        ) {
             this.running = running;
             this.activeMode = activeMode;
             this.executing = executing;
             this.elapsedMs = Math.max(0L, elapsedMs);
             this.nextActionRemainingMs = Math.max(0L, nextActionRemainingMs);
+            this.unlimitedSession = unlimitedSession;
+            this.sessionRemainingMs = Math.max(0L, sessionRemainingMs);
+            this.sessionStatus = sessionStatus == null
+                    ? (running ? SessionState.Status.RUNNING : SessionState.Status.IDLE)
+                    : sessionStatus;
         }
 
         public String getFormattedRunningTime() {
@@ -44,6 +74,16 @@ public final class AutomationTimerCalculator {
                 return STATE_EXECUTING;
             }
             return formatCountdownSeconds(nextActionRemainingMs);
+        }
+
+        public String getFormattedSessionRemaining() {
+            if (!running) {
+                return unlimitedSession ? SessionTimerLogic.LABEL_UNLIMITED : "00:00:00";
+            }
+            if (unlimitedSession) {
+                return SessionTimerLogic.LABEL_UNLIMITED;
+            }
+            return formatRunningTime(sessionRemainingMs);
         }
     }
 

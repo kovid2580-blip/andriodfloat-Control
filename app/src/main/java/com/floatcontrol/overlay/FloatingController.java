@@ -14,6 +14,7 @@ import android.widget.TextView;
 import com.floatcontrol.R;
 import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.automation.KeepAwakeController;
+import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 
@@ -54,6 +55,7 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     private final TextView tvStatusLabel;
     private final TextView tvModeBadge;
     private final TextView tvRunningTimer;
+    private final TextView tvSessionRemaining;
     private final TextView tvNextAction;
     private final TextView btnBounceToggle;
     private final View bounceParamsRow;
@@ -86,6 +88,7 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         this.tvStatusLabel = rootView.findViewById(R.id.tvStatusLabel);
         this.tvModeBadge = rootView.findViewById(R.id.tvModeBadge);
         this.tvRunningTimer = rootView.findViewById(R.id.tvRunningTimer);
+        this.tvSessionRemaining = rootView.findViewById(R.id.tvSessionRemaining);
         this.tvNextAction = rootView.findViewById(R.id.tvNextAction);
         this.btnBounceToggle = rootView.findViewById(R.id.btnBounceToggle);
         this.bounceParamsRow = rootView.findViewById(R.id.bounceParamsRow);
@@ -214,6 +217,13 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         if (snapshot == null || !snapshot.running) {
             tvRunningTimer.setText(R.string.timer_zero);
             tvRunningTimer.setTextColor(context.getColor(R.color.text_secondary));
+            SessionDuration configured = preferenceManager.getSessionDuration();
+            if (configured.isUnlimited()) {
+                tvSessionRemaining.setText(R.string.pill_session_unlimited);
+            } else {
+                tvSessionRemaining.setText(AutomationTimer.formatRunningTime(configured.getDurationMs()));
+            }
+            tvSessionRemaining.setTextColor(context.getColor(R.color.text_muted));
             tvNextAction.setText(R.string.pill_status_stopped);
             tvNextAction.setTextColor(context.getColor(R.color.text_muted));
             return;
@@ -221,6 +231,14 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
 
         tvRunningTimer.setText(snapshot.getFormattedRunningTime());
         tvRunningTimer.setTextColor(context.getColor(R.color.text_primary));
+
+        if (snapshot.unlimitedSession) {
+            tvSessionRemaining.setText(R.string.pill_session_unlimited);
+            tvSessionRemaining.setTextColor(context.getColor(R.color.text_secondary));
+        } else {
+            tvSessionRemaining.setText(snapshot.getFormattedSessionRemaining());
+            tvSessionRemaining.setTextColor(context.getColor(R.color.accent_primary));
+        }
 
         String nextAction = snapshot.getFormattedNextAction();
         tvNextAction.setText(nextAction);

@@ -15,6 +15,10 @@ import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.automation.GamerController;
 import com.floatcontrol.automation.KeepAwakeController;
 import com.floatcontrol.automation.RandomBounceController;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionState;
+import com.floatcontrol.shared.timers.SessionTimerLogic;
+import com.floatcontrol.shared.timers.TimeSource;
 import com.floatcontrol.storage.PreferenceManager;
 
 import java.security.SecureRandom;
@@ -30,9 +34,13 @@ public class GameAccessibilityService extends AccessibilityService {
     public static final String EXTRA_RUNNING = "extra_running";
     public static final String EXTRA_ACTIVE_MODE = "extra_active_mode";
     public static final String EXTRA_REASON = "extra_reason";
+    public static final String EXTRA_EXPIRED = "extra_expired";
 
     public interface AutomationObserver {
         void onAutomationStateChanged(boolean running, int activeMode, String reason);
+
+        default void onSessionExpired(String message) {
+        }
 
         void onServiceDisconnected();
     }
@@ -136,6 +144,9 @@ public class GameAccessibilityService extends AccessibilityService {
     private KeepAwakeController keepAwakeController;
     private RandomBounceController randomBounceController;
     private ForegroundPackageMonitor packageMonitor;
+    private SessionTimerLogic sessionTimerLogic;
+    private SessionState sessionState = SessionState.idle(SessionDuration.unlimited());
+    private Runnable expirationRunnable;
     private AutomationObserver observer;
     private volatile boolean serviceConnected;
     private int activeMode;
@@ -159,7 +170,7 @@ public class GameAccessibilityService extends AccessibilityService {
         if (service != null) {
             service.emergencyStopInternal(safeReason);
         } else if (context != null) {
-            sendExplicitStateBroadcast(context.getApplicationContext(), false, 0, safeReason);
+            sendExplicitStateBroadcast(context.getApplicationContext(), false, 0, safeReason, false);
         }
     }
 
@@ -233,6 +244,8 @@ public class GameAccessibilityService extends AccessibilityService {
         };
 
         AutomationTimer.TimeSource timeSource = SystemClock::elapsedRealtime;
+        TimeSource sharedTimeSource = SystemClock::elapsedRealtime;
+        sessionTimerLogic = new SessionTimerLogic(sharedTimeSource);
 
         gamerController = new GamerController(gestureExecutor, scheduler, timeSource);
         gamerController.setStateListener((running, reason) -> {
@@ -240,11 +253,12 @@ public class GameAccessibilityService extends AccessibilityService {
                 packageMonitor.clearSession();
                 if (activeMode == PreferenceManager.MODE_GAMER_AVATAR) {
                     activeMode = 0;
+                    clearSessionTimerIfInactive(reason);
                 }
             } else {
                 activeMode = PreferenceManager.MODE_GAMER_AVATAR;
             }
-            notifyObserver(running, PreferenceManager.MODE_GAMER_AVATAR, reason);
+            notifyObserver(running, PreferenceManager.MODE_GAMER_AVATAR, reason, false);
         });
 
         keepAwakeController = new KeepAwakeController(gestureExecutor, scheduler, timeSource);
@@ -252,11 +266,12 @@ public class GameAccessibilityService extends AccessibilityService {
             if (!running) {
                 if (activeMode == PreferenceManager.MODE_KEEP_AWAKE) {
                     activeMode = 0;
+                    clearSessionTimerIfInactive(reason);
                 }
             } else {
                 activeMode = PreferenceManager.MODE_KEEP_AWAKE;
             }
-            notifyObserver(running, PreferenceManager.MODE_KEEP_AWAKE, reason);
+            notifyObserver(running, PreferenceManager.MODE_KEEP_AWAKE, reason, false);
         });
 
         randomBounceController = new RandomBounceController(
@@ -270,11 +285,12 @@ public class GameAccessibilityService extends AccessibilityService {
                 packageMonitor.clearSession();
                 if (activeMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
                     activeMode = 0;
+                    clearSessionTimerIfInactive(reason);
                 }
             } else {
                 activeMode = PreferenceManager.MODE_RANDOM_BOUNCE;
             }
-            notifyObserver(running, PreferenceManager.MODE_RANDOM_BOUNCE, reason);
+            notifyObserver(running, PreferenceManager.MODE_RANDOM_BOUNCE, reason, false);
         });
     }
 
@@ -283,7 +299,7 @@ public class GameAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         serviceConnected = true;
         activeInstance = this;
-        sendExplicitStateBroadcast(this, false, 0, "Accessibility service connected");
+        sendExplicitStateBroadcast(this, false, 0, "Accessibility service connected", false);
     }
 
     @Override
@@ -336,13 +352,30 @@ public class GameAccessibilityService extends AccessibilityService {
     }
 
     public synchronized AutomationTimer.StatusSnapshot getStatusSnapshot() {
+        if (sessionTimerLogic != null
+                && sessionState.isRunning()
+                && sessionTimerLogic.isDeadlineReached(sessionState)) {
+            expireSessionInternal(sessionState.sessionId);
+        }
+
+        boolean unlimited = sessionState.isUnlimited();
+        long remainingMs = (sessionTimerLogic != null && sessionState.isRunning())
+                ? sessionTimerLogic.getRemainingMs(sessionState)
+                : 0L;
+        long sessionElapsedMs = (sessionTimerLogic != null && sessionState.isRunning())
+                ? sessionTimerLogic.getElapsedMs(sessionState)
+                : 0L;
+
         if (gamerController != null && gamerController.isRunning()) {
             return new AutomationTimer.StatusSnapshot(
                     true,
                     PreferenceManager.MODE_GAMER_AVATAR,
                     gamerController.isExecutingSequence(),
-                    gamerController.getElapsedMs(),
-                    gamerController.getNextActionRemainingMs()
+                    sessionElapsedMs > 0L ? sessionElapsedMs : gamerController.getElapsedMs(),
+                    gamerController.getNextActionRemainingMs(),
+                    unlimited,
+                    remainingMs,
+                    sessionState.status
             );
         }
         if (keepAwakeController != null && keepAwakeController.isRunning()) {
@@ -350,8 +383,11 @@ public class GameAccessibilityService extends AccessibilityService {
                     true,
                     PreferenceManager.MODE_KEEP_AWAKE,
                     keepAwakeController.isGestureInFlight(),
-                    keepAwakeController.getElapsedMs(),
-                    keepAwakeController.getNextActionRemainingMs()
+                    sessionElapsedMs > 0L ? sessionElapsedMs : keepAwakeController.getElapsedMs(),
+                    keepAwakeController.getNextActionRemainingMs(),
+                    unlimited,
+                    remainingMs,
+                    sessionState.status
             );
         }
         if (randomBounceController != null && randomBounceController.isRunning()) {
@@ -359,11 +395,23 @@ public class GameAccessibilityService extends AccessibilityService {
                     true,
                     PreferenceManager.MODE_RANDOM_BOUNCE,
                     randomBounceController.isGestureInFlight(),
-                    randomBounceController.getElapsedMs(),
-                    randomBounceController.getNextActionRemainingMs()
+                    sessionElapsedMs > 0L ? sessionElapsedMs : randomBounceController.getElapsedMs(),
+                    randomBounceController.getNextActionRemainingMs(),
+                    unlimited,
+                    remainingMs,
+                    sessionState.status
             );
         }
-        return new AutomationTimer.StatusSnapshot(false, 0, false, 0L, 0L);
+        return new AutomationTimer.StatusSnapshot(
+                false,
+                0,
+                false,
+                0L,
+                0L,
+                unlimited,
+                0L,
+                sessionState.status
+        );
     }
 
     public synchronized boolean startGamerAutomation(
@@ -372,6 +420,24 @@ public class GameAccessibilityService extends AccessibilityService {
             float jumpX,
             float jumpY,
             String targetGamePackage
+    ) {
+        return startGamerAutomation(
+                moveX,
+                moveY,
+                jumpX,
+                jumpY,
+                targetGamePackage,
+                SessionDuration.unlimited()
+        );
+    }
+
+    public synchronized boolean startGamerAutomation(
+            float moveX,
+            float moveY,
+            float jumpX,
+            float jumpY,
+            String targetGamePackage,
+            SessionDuration sessionDuration
     ) {
         if (!serviceConnected || gamerController == null) {
             return false;
@@ -385,15 +451,24 @@ public class GameAccessibilityService extends AccessibilityService {
         if (gamerController.isRunning()) {
             return true;
         }
+        beginSessionTimer(sessionDuration);
         packageMonitor.startSession(targetGamePackage);
         boolean started = gamerController.start(moveX, moveY, jumpX, jumpY);
         if (!started) {
+            cancelSessionTimer(false, "Start failed");
             packageMonitor.clearSession();
         }
         return started;
     }
 
     public synchronized boolean startKeepAwakeAutomation(KeepAwakeController.KeepAwakeHost host) {
+        return startKeepAwakeAutomation(host, SessionDuration.unlimited());
+    }
+
+    public synchronized boolean startKeepAwakeAutomation(
+            KeepAwakeController.KeepAwakeHost host,
+            SessionDuration sessionDuration
+    ) {
         if (!serviceConnected || keepAwakeController == null) {
             return false;
         }
@@ -406,7 +481,12 @@ public class GameAccessibilityService extends AccessibilityService {
         if (keepAwakeController.isRunning()) {
             return true;
         }
-        return keepAwakeController.start(host);
+        beginSessionTimer(sessionDuration);
+        boolean started = keepAwakeController.start(host);
+        if (!started) {
+            cancelSessionTimer(false, "Start failed");
+        }
+        return started;
     }
 
     public synchronized boolean startRandomBounceAutomation(
@@ -422,7 +502,8 @@ public class GameAccessibilityService extends AccessibilityService {
                 speedPxPerSec,
                 randomnessIntensity,
                 RandomBounceController.DEFAULT_MARGIN_PX,
-                targetGamePackage
+                targetGamePackage,
+                SessionDuration.unlimited()
         );
     }
 
@@ -433,6 +514,26 @@ public class GameAccessibilityService extends AccessibilityService {
             float randomnessIntensity,
             float marginPx,
             String targetGamePackage
+    ) {
+        return startRandomBounceAutomation(
+                screenWidth,
+                screenHeight,
+                speedPxPerSec,
+                randomnessIntensity,
+                marginPx,
+                targetGamePackage,
+                SessionDuration.unlimited()
+        );
+    }
+
+    public synchronized boolean startRandomBounceAutomation(
+            float screenWidth,
+            float screenHeight,
+            float speedPxPerSec,
+            float randomnessIntensity,
+            float marginPx,
+            String targetGamePackage,
+            SessionDuration sessionDuration
     ) {
         if (!serviceConnected || randomBounceController == null) {
             return false;
@@ -446,6 +547,7 @@ public class GameAccessibilityService extends AccessibilityService {
         if (randomBounceController.isRunning()) {
             return true;
         }
+        beginSessionTimer(sessionDuration);
         packageMonitor.startSession(targetGamePackage);
         boolean started = randomBounceController.start(
                 screenWidth,
@@ -455,6 +557,7 @@ public class GameAccessibilityService extends AccessibilityService {
                 marginPx
         );
         if (!started) {
+            cancelSessionTimer(false, "Start failed");
             packageMonitor.clearSession();
         }
         return started;
@@ -473,18 +576,8 @@ public class GameAccessibilityService extends AccessibilityService {
     }
 
     public synchronized void stopAutomation(String reason) {
-        if (gamerController != null && gamerController.isRunning()) {
-            gamerController.stop(reason);
-        }
-        if (keepAwakeController != null && keepAwakeController.isRunning()) {
-            keepAwakeController.stop(reason);
-        }
-        if (randomBounceController != null && randomBounceController.isRunning()) {
-            randomBounceController.stop(reason);
-        }
-        if (packageMonitor != null) {
-            packageMonitor.clearSession();
-        }
+        cancelSessionTimer(false, reason);
+        haltAllControllers(reason, false);
         activeMode = 0;
     }
 
@@ -492,20 +585,94 @@ public class GameAccessibilityService extends AccessibilityService {
         if (mainHandler != null) {
             mainHandler.removeCallbacksAndMessages(null);
         }
+        expirationRunnable = null;
+        if (sessionTimerLogic != null && sessionState.isRunning()) {
+            sessionState = sessionTimerLogic.stopSession(sessionState, false, reason);
+        }
+        haltAllControllers(reason, true);
+        activeMode = 0;
+        notifyObserver(false, 0, reason, false);
+    }
+
+    private synchronized void expireSessionInternal(long expectedSessionId) {
+        if (!sessionState.isRunning()
+                || sessionState.sessionId != expectedSessionId
+                || sessionState.isUnlimited()) {
+            return;
+        }
+        cancelExpirationCallbackOnly();
+        sessionState = sessionTimerLogic.stopSession(
+                sessionState,
+                true,
+                SessionTimerLogic.MSG_SESSION_EXPIRED
+        );
+        haltAllControllers(SessionTimerLogic.MSG_SESSION_EXPIRED, true);
+        activeMode = 0;
+        notifyObserver(false, 0, SessionTimerLogic.MSG_SESSION_EXPIRED, true);
+        AutomationObserver currentObserver = observer;
+        if (currentObserver != null) {
+            currentObserver.onSessionExpired(SessionTimerLogic.MSG_SESSION_EXPIRED);
+        }
+    }
+
+    private void haltAllControllers(String reason, boolean emergency) {
         if (gamerController != null) {
-            gamerController.emergencyStop(reason);
+            if (emergency) {
+                gamerController.emergencyStop(reason);
+            } else if (gamerController.isRunning()) {
+                gamerController.stop(reason);
+            }
         }
         if (keepAwakeController != null) {
-            keepAwakeController.emergencyStop(reason);
+            if (emergency) {
+                keepAwakeController.emergencyStop(reason);
+            } else if (keepAwakeController.isRunning()) {
+                keepAwakeController.stop(reason);
+            }
         }
         if (randomBounceController != null) {
-            randomBounceController.emergencyStop(reason);
+            if (emergency) {
+                randomBounceController.emergencyStop(reason);
+            } else if (randomBounceController.isRunning()) {
+                randomBounceController.stop(reason);
+            }
         }
         if (packageMonitor != null) {
             packageMonitor.clearSession();
         }
-        activeMode = 0;
-        notifyObserver(false, 0, reason);
+    }
+
+    private void beginSessionTimer(SessionDuration requestedDuration) {
+        cancelExpirationCallbackOnly();
+        SessionDuration safeDuration = requestedDuration == null
+                ? SessionDuration.unlimited()
+                : requestedDuration;
+        sessionState = sessionTimerLogic.startSession(safeDuration);
+        if (!safeDuration.isUnlimited() && mainHandler != null) {
+            final long sid = sessionState.sessionId;
+            expirationRunnable = () -> expireSessionInternal(sid);
+            mainHandler.postDelayed(expirationRunnable, safeDuration.getDurationMs());
+        }
+    }
+
+    private void cancelSessionTimer(boolean expired, String reason) {
+        cancelExpirationCallbackOnly();
+        if (sessionTimerLogic != null && sessionState.isRunning()) {
+            sessionState = sessionTimerLogic.stopSession(sessionState, expired, reason);
+        }
+    }
+
+    private void clearSessionTimerIfInactive(String reason) {
+        if (!isAutomationRunning()) {
+            cancelSessionTimer(false, reason);
+        }
+    }
+
+    private void cancelExpirationCallbackOnly() {
+        if (mainHandler != null && expirationRunnable != null) {
+            mainHandler.removeCallbacks(expirationRunnable);
+            expirationRunnable = null;
+        }
     }
 
     private boolean dispatchPathGesture(
@@ -554,11 +721,11 @@ public class GameAccessibilityService extends AccessibilityService {
         if (currentObserver != null) {
             currentObserver.onServiceDisconnected();
         }
-        sendExplicitStateBroadcast(this, false, 0, "Accessibility service disconnected");
+        sendExplicitStateBroadcast(this, false, 0, "Accessibility service disconnected", false);
     }
 
-    private void notifyObserver(boolean running, int mode, String reason) {
-        sendExplicitStateBroadcast(this, running, running ? mode : 0, reason);
+    private void notifyObserver(boolean running, int mode, String reason, boolean expired) {
+        sendExplicitStateBroadcast(this, running, running ? mode : 0, reason, expired);
         AutomationObserver currentObserver = observer;
         if (currentObserver != null) {
             currentObserver.onAutomationStateChanged(running, mode, reason);
@@ -569,7 +736,8 @@ public class GameAccessibilityService extends AccessibilityService {
             Context context,
             boolean running,
             int activeMode,
-            String reason
+            String reason,
+            boolean expired
     ) {
         if (context == null) {
             return;
@@ -579,6 +747,7 @@ public class GameAccessibilityService extends AccessibilityService {
         intent.putExtra(EXTRA_RUNNING, running);
         intent.putExtra(EXTRA_ACTIVE_MODE, activeMode);
         intent.putExtra(EXTRA_REASON, reason == null ? "" : reason);
+        intent.putExtra(EXTRA_EXPIRED, expired);
         try {
             context.sendBroadcast(intent);
         } catch (RuntimeException ignored) {

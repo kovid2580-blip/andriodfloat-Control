@@ -41,6 +41,8 @@ import com.floatcontrol.service.OverlayService;
 import com.floatcontrol.shared.diagnostics.DiagnosticReportFormatter;
 import com.floatcontrol.shared.diagnostics.FramePerformanceTracker;
 import com.floatcontrol.shared.diagnostics.InputDiagnosticsTracker;
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 import com.floatcontrol.utils.PermissionHelper;
@@ -65,6 +67,15 @@ public class MainActivity extends Activity {
             300_000L,
             900_000L
     };
+    private static final SessionDuration.Preset[] DURATION_PRESETS = {
+            SessionDuration.Preset.UNLIMITED,
+            SessionDuration.Preset.MINUTES_15,
+            SessionDuration.Preset.MINUTES_30,
+            SessionDuration.Preset.HOURS_1,
+            SessionDuration.Preset.HOURS_2,
+            SessionDuration.Preset.HOURS_3,
+            SessionDuration.Preset.CUSTOM
+    };
 
     private PreferenceManager preferenceManager;
     private PinManager pinManager;
@@ -76,6 +87,7 @@ public class MainActivity extends Activity {
     private TextView tvNetworkStatusBadge;
     private TextView tvDashboardAutomationBadge;
     private TextView tvDashboardAutomationDetail;
+    private Button btnDashboardStop;
 
     private View pinLockGateCard;
     private EditText etPinUnlock;
@@ -86,6 +98,11 @@ public class MainActivity extends Activity {
     private RadioButton rbModeGamer;
     private RadioButton rbModeKeepAwake;
     private RadioButton rbModeRandomBounce;
+    private TextView tvSelectedDurationSummary;
+    private Spinner spSessionDuration;
+    private View customDurationRow;
+    private EditText etCustomMinutes;
+    private TextView tvCustomDurationError;
     private EditText etTargetPackage;
     private TextView tvPinProtectionStatus;
     private Button btnTogglePin;
@@ -116,6 +133,7 @@ public class MainActivity extends Activity {
 
     private boolean notificationPromptShown;
     private boolean updatingTimeoutSpinner;
+    private boolean updatingDurationSpinner;
     private boolean receiverRegistered;
 
     private final BroadcastReceiver automationStateReceiver = new BroadcastReceiver() {
@@ -223,6 +241,7 @@ public class MainActivity extends Activity {
         tvNetworkStatusBadge = findViewById(R.id.tvNetworkStatusBadge);
         tvDashboardAutomationBadge = findViewById(R.id.tvDashboardAutomationBadge);
         tvDashboardAutomationDetail = findViewById(R.id.tvDashboardAutomationDetail);
+        btnDashboardStop = findViewById(R.id.btnDashboardStop);
 
         pinLockGateCard = findViewById(R.id.pinLockGateCard);
         etPinUnlock = findViewById(R.id.etPinUnlock);
@@ -233,6 +252,11 @@ public class MainActivity extends Activity {
         rbModeGamer = findViewById(R.id.rbModeGamer);
         rbModeKeepAwake = findViewById(R.id.rbModeKeepAwake);
         rbModeRandomBounce = findViewById(R.id.rbModeRandomBounce);
+        tvSelectedDurationSummary = findViewById(R.id.tvSelectedDurationSummary);
+        spSessionDuration = findViewById(R.id.spSessionDuration);
+        customDurationRow = findViewById(R.id.customDurationRow);
+        etCustomMinutes = findViewById(R.id.etCustomMinutes);
+        tvCustomDurationError = findViewById(R.id.tvCustomDurationError);
         etTargetPackage = findViewById(R.id.etTargetPackage);
         tvPinProtectionStatus = findViewById(R.id.tvPinProtectionStatus);
         btnTogglePin = findViewById(R.id.btnTogglePin);
@@ -247,6 +271,16 @@ public class MainActivity extends Activity {
 
         Button btnEmergencyStop = findViewById(R.id.btnMainEmergencyStop);
         btnEmergencyStop.setOnClickListener(v -> triggerEmergencyStop());
+
+        btnDashboardStop.setOnClickListener(v -> {
+            GameAccessibilityService service = GameAccessibilityService.getInstance();
+            if (service != null) {
+                service.stopAutomation("Stopped from dashboard");
+            }
+            refreshSecurityDashboard();
+        });
+
+        bindDurationControls();
 
         Button btnOverlaySettings = findViewById(R.id.btnOverlaySettings);
         btnOverlaySettings.setOnClickListener(v -> openOverlaySettings());
@@ -491,6 +525,114 @@ public class MainActivity extends Activity {
         etTargetPackage.setText(preferenceManager.getTargetGamePackage());
         syncTimeoutSpinnerSelection();
         syncLowDistractionSwitch();
+        syncSessionDurationControls();
+    }
+
+    private void bindDurationControls() {
+        ArrayAdapter<CharSequence> durationAdapter = ArrayAdapter.createFromResource(
+                this,
+                R.array.session_duration_labels,
+                android.R.layout.simple_spinner_item
+        );
+        durationAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spSessionDuration.setAdapter(durationAdapter);
+        spSessionDuration.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (updatingDurationSpinner) {
+                    return;
+                }
+                if (!ensureProtectedUnlocked()) {
+                    syncSessionDurationControls();
+                    return;
+                }
+                if (position < 0 || position >= DURATION_PRESETS.length) {
+                    return;
+                }
+                SessionDuration.Preset chosen = DURATION_PRESETS[position];
+                tvCustomDurationError.setVisibility(View.GONE);
+                if (chosen == SessionDuration.Preset.CUSTOM) {
+                    customDurationRow.setVisibility(View.VISIBLE);
+                    SessionTimerConfig existing = preferenceManager.getSessionTimerConfig();
+                    if (existing.customMinutes > 0 && (etCustomMinutes.getText() == null
+                            || etCustomMinutes.getText().length() == 0)) {
+                        etCustomMinutes.setText(String.valueOf(existing.customMinutes));
+                    }
+                    if (SessionDuration.isValidCustomMinutes(existing.customMinutes)) {
+                        preferenceManager.setSessionTimerConfig(
+                                new SessionTimerConfig(SessionDuration.Preset.CUSTOM, existing.customMinutes)
+                        );
+                    }
+                } else {
+                    customDurationRow.setVisibility(View.GONE);
+                    preferenceManager.setSessionTimerConfig(new SessionTimerConfig(chosen, 0));
+                }
+                refreshDurationSummary();
+                updateAutomationDashboard(GameAccessibilityService.getGlobalStatusSnapshot());
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        Button btnApplyCustom = findViewById(R.id.btnApplyCustomDuration);
+        btnApplyCustom.setOnClickListener(v -> applyCustomDuration());
+    }
+
+    private void applyCustomDuration() {
+        if (!ensureProtectedUnlocked()) {
+            return;
+        }
+        String raw = etCustomMinutes.getText() != null ? etCustomMinutes.getText().toString() : "";
+        SessionDuration parsed = SessionDuration.parseCustomInput(raw);
+        if (parsed == null) {
+            tvCustomDurationError.setText(R.string.duration_err_invalid);
+            tvCustomDurationError.setVisibility(View.VISIBLE);
+            return;
+        }
+        tvCustomDurationError.setVisibility(View.GONE);
+        preferenceManager.setSessionTimerConfig(
+                new SessionTimerConfig(SessionDuration.Preset.CUSTOM, parsed.getMinutes())
+        );
+        refreshDurationSummary();
+        updateAutomationDashboard(GameAccessibilityService.getGlobalStatusSnapshot());
+        Toast.makeText(this, R.string.duration_saved_toast, Toast.LENGTH_SHORT).show();
+    }
+
+    private void syncSessionDurationControls() {
+        SessionTimerConfig cfg = preferenceManager.getSessionTimerConfig();
+        int idx = 0;
+        for (int i = 0; i < DURATION_PRESETS.length; i++) {
+            if (DURATION_PRESETS[i] == cfg.preset) {
+                idx = i;
+                break;
+            }
+        }
+        updatingDurationSpinner = true;
+        spSessionDuration.setSelection(idx, false);
+        updatingDurationSpinner = false;
+
+        if (cfg.preset == SessionDuration.Preset.CUSTOM) {
+            customDurationRow.setVisibility(View.VISIBLE);
+            if (cfg.customMinutes > 0) {
+                etCustomMinutes.setText(String.valueOf(cfg.customMinutes));
+            }
+        } else {
+            customDurationRow.setVisibility(View.GONE);
+        }
+        tvCustomDurationError.setVisibility(View.GONE);
+        refreshDurationSummary();
+    }
+
+    private void refreshDurationSummary() {
+        if (tvSelectedDurationSummary == null) {
+            return;
+        }
+        SessionDuration effective = preferenceManager.getSessionDuration();
+        tvSelectedDurationSummary.setText(
+                getString(R.string.duration_selected_fmt, effective.getDisplayLabel())
+        );
     }
 
     private void syncLowDistractionSwitch() {
@@ -604,18 +746,29 @@ public class MainActivity extends Activity {
             tvDashboardAutomationBadge.setText(R.string.dashboard_automation_active);
             tvDashboardAutomationBadge.setBackgroundResource(R.drawable.bg_badge_ok);
             tvDashboardAutomationBadge.setTextColor(getColor(R.color.accent_green));
+            btnDashboardStop.setVisibility(View.VISIBLE);
         } else {
             tvDashboardAutomationBadge.setText(R.string.dashboard_automation_inactive);
             tvDashboardAutomationBadge.setBackgroundResource(R.drawable.bg_button_secondary);
             tvDashboardAutomationBadge.setTextColor(getColor(R.color.text_secondary));
+            btnDashboardStop.setVisibility(View.GONE);
         }
 
+        String sessionTimingLabel;
+        if (snapshot.running) {
+            sessionTimingLabel = snapshot.unlimitedSession
+                    ? getString(R.string.session_unlimited_label)
+                    : getString(R.string.session_remaining_fmt, snapshot.getFormattedSessionRemaining());
+        } else {
+            sessionTimingLabel = preferenceManager.getSessionDuration().getDisplayLabel();
+        }
         String pinLabel = pinManager.isPinEnabled() ? "ON" : "OFF";
         tvDashboardAutomationDetail.setText(
                 getString(
                         R.string.dashboard_automation_detail_fmt,
                         modeName,
                         snapshot.getFormattedRunningTime(),
+                        sessionTimingLabel,
                         pinLabel
                 )
         );

@@ -22,6 +22,7 @@ import com.floatcontrol.automation.RandomBounceController;
 import com.floatcontrol.overlay.FloatingController;
 import com.floatcontrol.overlay.OverlayWindowManager;
 import com.floatcontrol.overlay.TargetMarker;
+import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 import com.floatcontrol.utils.PermissionHelper;
@@ -40,6 +41,7 @@ public class OverlayService extends Service implements
 
     private static final String CHANNEL_ID = "floatcontrol_overlay_channel";
     private static final int NOTIFICATION_ID = 1001;
+    private static final int COMPLETION_NOTIFICATION_ID = 1002;
     private static final long TIMER_TICK_MS = 1000L;
 
     private Handler mainHandler;
@@ -50,6 +52,7 @@ public class OverlayService extends Service implements
     private TargetMarker moveMarker;
     private TargetMarker jumpMarker;
     private boolean targetSetupActive;
+    private boolean shutdownInProgress;
     private int currentMode = PreferenceManager.MODE_GAMER_AVATAR;
 
     private final Runnable timerRefreshRunnable = new Runnable() {
@@ -104,6 +107,7 @@ public class OverlayService extends Service implements
             shutdownOverlay();
             return START_NOT_STICKY;
         }
+        shutdownInProgress = false;
 
         int newMode = preferenceManager.getSelectedMode();
         if (newMode != currentMode && isAutomationRunning()) {
@@ -177,9 +181,10 @@ public class OverlayService extends Service implements
         }
 
         currentMode = preferenceManager.getSelectedMode();
+        SessionDuration sessionDuration = preferenceManager.getSessionDuration();
         boolean started;
         if (currentMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            started = accessibilityService.startKeepAwakeAutomation(floatingController);
+            started = accessibilityService.startKeepAwakeAutomation(floatingController, sessionDuration);
         } else if (currentMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
             Point screen = DeviceUtils.getScreenSize(this);
             started = accessibilityService.startRandomBounceAutomation(
@@ -188,7 +193,8 @@ public class OverlayService extends Service implements
                     preferenceManager.getBounceSpeedPx(),
                     preferenceManager.getBounceRandomness(),
                     preferenceManager.getBounceMarginPx(),
-                    preferenceManager.getTargetGamePackage()
+                    preferenceManager.getTargetGamePackage(),
+                    sessionDuration
             );
         } else {
             Point screen = DeviceUtils.getScreenSize(this);
@@ -218,7 +224,14 @@ public class OverlayService extends Service implements
                     Math.max(0f, screen.y - 1f)
             );
             String targetPkg = preferenceManager.getTargetGamePackage();
-            started = accessibilityService.startGamerAutomation(moveX, moveY, jumpX, jumpY, targetPkg);
+            started = accessibilityService.startGamerAutomation(
+                    moveX,
+                    moveY,
+                    jumpX,
+                    jumpY,
+                    targetPkg,
+                    sessionDuration
+            );
         }
 
         refreshStateUi(started);
@@ -312,10 +325,27 @@ public class OverlayService extends Service implements
             return;
         }
         mainHandler.post(() -> {
+            if (shutdownInProgress) {
+                return;
+            }
             if (!running && floatingController != null) {
                 floatingController.setKeepScreenOn(false);
             }
             refreshStateUi(running);
+        });
+    }
+
+    @Override
+    public void onSessionExpired(final String message) {
+        if (mainHandler == null) {
+            return;
+        }
+        mainHandler.post(() -> {
+            if (shutdownInProgress) {
+                return;
+            }
+            showSessionExpiredNotification(message);
+            shutdownOverlay();
         });
     }
 
@@ -465,10 +495,40 @@ public class OverlayService extends Service implements
         }
     }
 
-    private void shutdownOverlay() {
+    private synchronized void shutdownOverlay() {
+        if (shutdownInProgress) {
+            return;
+        }
+        shutdownInProgress = true;
         cleanupAll();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    private void showSessionExpiredNotification(String message) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) {
+            return;
+        }
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(
+                this,
+                3,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        String body = (message == null || message.isEmpty())
+                ? getString(R.string.session_expired_notification_body)
+                : message;
+        Notification notification = new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(body)
+                .setContentIntent(contentIntent)
+                .setAutoCancel(true)
+                .build();
+        nm.notify(COMPLETION_NOTIFICATION_ID, notification);
     }
 
     private void cleanupAll() {

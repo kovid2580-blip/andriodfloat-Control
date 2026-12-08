@@ -1,5 +1,7 @@
 package com.floatcontrol;
 
+import com.floatcontrol.shared.timers.SessionDuration;
+import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 
@@ -86,6 +88,14 @@ public class DeviceUtilsAndPrefsTest {
         assertEquals(1f, pm.getBounceRandomness(), 0.01f);
         pm.setBounceRandomness(-0.5f);
         assertEquals(0f, pm.getBounceRandomness(), 0.01f);
+
+        // Session duration defaults to Unlimited and remains Unlimited across reload/clear
+        assertTrue(pm.getSessionDuration().isUnlimited());
+        pm.setSessionTimerConfig(new SessionTimerConfig(SessionDuration.Preset.MINUTES_30, 0));
+        PreferenceManager reloadedPm = new PreferenceManager(prefs);
+        assertEquals(30, reloadedPm.getSessionDuration().getMinutes());
+        reloadedPm.clearAllConfiguration();
+        assertTrue(new PreferenceManager(prefs).getSessionDuration().isUnlimited());
 
         // Verify no sensitive PIN/hash/password keys exist in config preferences
         for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {

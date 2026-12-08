@@ -38,7 +38,31 @@
     <string name="dashboard_automation_title">Automation Status</string>
     <string name="dashboard_automation_active">Active</string>
     <string name="dashboard_automation_inactive">Inactive</string>
-    <string name="dashboard_automation_detail_fmt">Mode: %1$s | Session: %2$s | PIN: %3$s | E-Stop: Ready</string>
+    <string name="dashboard_automation_detail_fmt">Mode: %1$s | Elapsed: %2$s | %3$s\nPIN: %4$s | E-Stop: Ready</string>
+    <string name="dashboard_stop_button">Stop Automation</string>
+    <string name="session_unlimited_label">Unlimited Session</string>
+    <string name="session_remaining_fmt">Remaining: %1$s</string>
+    <string name="session_expired_notification_body">Automation session completed — timer expired.</string>
+
+    <string name="section_session_duration">Automation Duration</string>
+    <string name="duration_selected_fmt">Selected: %1$s</string>
+    <string name="duration_custom_hint">Minutes (1–1440)</string>
+    <string name="duration_apply">Apply</string>
+    <string name="duration_err_invalid">Enter a valid duration between 1 and 1440 minutes.</string>
+    <string name="duration_saved_toast">Automation duration updated</string>
+
+    <string name="pill_session_unlimited">UNLIMITED</string>
+    <string name="pill_timer_session_label">SESSION</string>
+
+    <string-array name="session_duration_labels">
+        <item>Unlimited (Default)</item>
+        <item>15 minutes</item>
+        <item>30 minutes</item>
+        <item>1 hour</item>
+        <item>2 hours</item>
+        <item>3 hours</item>
+        <item>Custom duration</item>
+    </string-array>
 
     <string name="section_diagnostics">Input &amp; Frame Diagnostics</string>
     <string name="diag_pad_prompt">Touch or drag inside this diagnostic pad to measure speed, event rate, and dispatch delay.</string>

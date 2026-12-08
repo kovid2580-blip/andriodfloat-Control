@@ -9,6 +9,8 @@ import com.floatcontrol.desktop.ui.DesktopTrayManager;
 import com.floatcontrol.desktop.ui.MainDashboardFrame;
 import com.floatcontrol.desktop.windows.MouseAdapter;
 import com.floatcontrol.desktop.windows.WindowsDisplayMonitor;
+import com.floatcontrol.shared.timers.SessionState;
+import com.floatcontrol.shared.timers.SessionTimerLogic;
 
 import java.awt.AWTException;
 
@@ -161,6 +163,9 @@ public final class FloatControlDesktopApp {
                     }
                 } else {
                     pillTimer.stop();
+                    if (snapshot.sessionStatus == SessionState.Status.EXPIRED) {
+                        trayManager.showNotification(SessionTimerLogic.MSG_SESSION_EXPIRED);
+                    }
                 }
             }));
 

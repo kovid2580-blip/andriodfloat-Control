@@ -49,6 +49,7 @@ public final class DesktopFloatingController extends JFrame {
     private final JLabel lblStatusBadge;
     private final JLabel lblModeBadge;
     private final JLabel lblRunningTimer;
+    private final JLabel lblSessionRemaining;
     private final JLabel lblNextAction;
     private final JButton btnStartStop;
     private final JButton btnEmergencyStop;
@@ -104,8 +105,8 @@ public final class DesktopFloatingController extends JFrame {
         header.add(leftHeader, BorderLayout.WEST);
         header.add(lblGrip, BorderLayout.EAST);
 
-        // Two-column timer readout
-        JPanel timerBox = new JPanel(new GridLayout(1, 2, 12, 0));
+        // Three-column timer readout
+        JPanel timerBox = new JPanel(new GridLayout(1, 3, 10, 0));
         timerBox.setBackground(ThemePalette.BG_ELEVATED);
         timerBox.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
@@ -123,6 +124,17 @@ public final class DesktopFloatingController extends JFrame {
         runCol.add(lblRunTitle, BorderLayout.NORTH);
         runCol.add(lblRunningTimer, BorderLayout.SOUTH);
 
+        JPanel sessCol = new JPanel(new BorderLayout(0, 1));
+        sessCol.setOpaque(false);
+        JLabel lblSessTitle = new JLabel("SESSION", SwingConstants.CENTER);
+        lblSessTitle.setForeground(ThemePalette.TEXT_MUTED);
+        lblSessTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 9));
+        lblSessionRemaining = new JLabel("UNLIMITED", SwingConstants.CENTER);
+        lblSessionRemaining.setForeground(ThemePalette.TEXT_SECONDARY);
+        lblSessionRemaining.setFont(new Font(Font.MONOSPACED, Font.BOLD, 11));
+        sessCol.add(lblSessTitle, BorderLayout.NORTH);
+        sessCol.add(lblSessionRemaining, BorderLayout.SOUTH);
+
         JPanel nextCol = new JPanel(new BorderLayout(0, 1));
         nextCol.setOpaque(false);
         JLabel lblNextTitle = new JLabel("NEXT ACTION", SwingConstants.RIGHT);
@@ -135,6 +147,7 @@ public final class DesktopFloatingController extends JFrame {
         nextCol.add(lblNextAction, BorderLayout.SOUTH);
 
         timerBox.add(runCol);
+        timerBox.add(sessCol);
         timerBox.add(nextCol);
 
         // Controls row
@@ -206,6 +219,13 @@ public final class DesktopFloatingController extends JFrame {
             btnStartStop.setBackground(ThemePalette.BG_ELEVATED);
 
             lblRunningTimer.setText(snapshot.getFormattedRunningTime());
+            if (snapshot.unlimitedSession) {
+                lblSessionRemaining.setText("UNLIMITED");
+                lblSessionRemaining.setForeground(ThemePalette.TEXT_SECONDARY);
+            } else {
+                lblSessionRemaining.setText(snapshot.getFormattedSessionRemaining());
+                lblSessionRemaining.setForeground(ThemePalette.ACCENT_PRIMARY);
+            }
             String next = snapshot.getFormattedNextAction();
             lblNextAction.setText(next);
             lblNextAction.setForeground(AutomationTimerCalculator.STATE_EXECUTING.equals(next)
@@ -219,6 +239,14 @@ public final class DesktopFloatingController extends JFrame {
             btnStartStop.setBackground(ThemePalette.ACCENT_PRIMARY);
 
             lblRunningTimer.setText("00:00:00");
+            if (configStore.getSessionDuration().isUnlimited()) {
+                lblSessionRemaining.setText("UNLIMITED");
+            } else {
+                lblSessionRemaining.setText(
+                        AutomationTimerCalculator.formatRunningTime(configStore.getSessionDuration().getDurationMs())
+                );
+            }
+            lblSessionRemaining.setForeground(ThemePalette.TEXT_MUTED);
             lblNextAction.setText("STOPPED");
             lblNextAction.setForeground(ThemePalette.TEXT_MUTED);
         }

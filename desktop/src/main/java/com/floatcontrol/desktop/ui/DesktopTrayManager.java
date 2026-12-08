@@ -98,6 +98,13 @@ public final class DesktopTrayManager {
         trayIcon.setToolTip(active ? "FloatControl — Active" : "FloatControl — Stopped");
     }
 
+    public void showNotification(String message) {
+        if (!installed || trayIcon == null || message == null || message.isEmpty()) {
+            return;
+        }
+        trayIcon.displayMessage("FloatControl", message, TrayIcon.MessageType.INFO);
+    }
+
     public void uninstall() {
         if (!installed || trayIcon == null) {
             return;
