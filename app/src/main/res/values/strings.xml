@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FloatControl</string>
+    <string name="app_subtitle">Floating Gaming Automation Controller</string>
+
+    <string name="accessibility_service_label">FloatControl Gesture Service</string>
+    <string name="accessibility_service_description">Dispatches scheduled touch gestures for Gamer Avatar mode and best-effort Keep-Awake micro-taps, and detects foreground app switches to stop automation automatically.</string>
+
+    <string name="emergency_stop_button">EMERGENCY STOP AUTOMATION</string>
+    <string name="emergency_stop_triggered">Emergency Stop executed. All automation halted.</string>
+
+    <string name="section_security_dashboard">Security &amp; Privacy Dashboard</string>
+    <string name="security_status_ready">Checks Passed</string>
+    <string name="security_status_attention">Action Required</string>
+
+    <string name="perm_overlay_title">Overlay Permission</string>
+    <string name="perm_overlay_desc">Required to render the floating controller pill and target markers above games.</string>
+    <string name="perm_overlay_action">Open Overlay Settings</string>
+    <string name="status_granted">Granted</string>
+    <string name="status_not_granted">Not Granted</string>
+
+    <string name="perm_accessibility_title">Accessibility Service</string>
+    <string name="perm_accessibility_desc">Used strictly for user-requested gesture automation and foreground app change detection. Must be enabled manually in Accessibility Settings.</string>
+    <string name="perm_accessibility_action">Open Accessibility Settings</string>
+    <string name="status_enabled">Enabled</string>
+    <string name="status_disabled">Disabled</string>
+    <string name="status_disconnected">Not Connected</string>
+
+    <string name="privacy_storage_title">Local Storage</string>
+    <string name="privacy_storage_badge">Private Local</string>
+    <string name="privacy_storage_desc">All configuration is stored locally in MODE_PRIVATE storage: mode, MOVE/JUMP coordinates, optional game package, pill position, and Keystore-protected salted PIN hash. No personal data is collected.</string>
+
+    <string name="privacy_network_title">Network Access</string>
+    <string name="privacy_network_badge_offline">Offline (No INTERNET)</string>
+    <string name="privacy_network_badge_declared">INTERNET Declared</string>
+    <string name="privacy_network_desc">No INTERNET permission, analytics, telemetry, advertising SDKs, or remote tracking are included.</string>
+
+    <string name="dashboard_automation_title">Automation Status</string>
+    <string name="dashboard_automation_active">Active</string>
+    <string name="dashboard_automation_inactive">Inactive</string>
+    <string name="dashboard_automation_detail_fmt">Mode: %1$s | Session: %2$s</string>
+
+    <string name="section_pin_lock">Protected Settings Locked</string>
+    <string name="pin_gate_desc">Enter your 4–8 digit PIN to unlock operating mode, target package, PIN settings, and controller launch. Emergency Stop remains available without PIN.</string>
+    <string name="pin_input_hint">Enter PIN</string>
+    <string name="pin_unlock_button">Unlock</string>
+    <string name="pin_forgot_button">Forgot PIN?</string>
+    <string name="pin_recovery_title">PIN Recovery Process</string>
+    <string name="pin_recovery_message">FloatControl never stores plaintext PINs and contains no recovery backdoor.\n\nTo reset a forgotten PIN:\n1. Open Android Settings &gt; Apps &gt; FloatControl.\n2. Tap Storage &amp; cache &gt; Clear storage (or uninstall and reinstall).\n3. Re-enable Accessibility &amp; Overlay permissions and configure a new PIN.</string>
+    <string name="pin_recovery_ok">Understood</string>
+
+    <string name="section_pin_settings">PIN Protection &amp; Lock Timeout</string>
+    <string name="pin_status_enabled">PIN Enabled</string>
+    <string name="pin_status_disabled">PIN Disabled</string>
+    <string name="pin_action_enable">Enable PIN</string>
+    <string name="pin_action_disable">Disable PIN</string>
+    <string name="pin_action_lock_now">Lock Now</string>
+    <string name="pin_timeout_label">Inactivity Lock Timeout</string>
+    <string name="pin_setup_title">Create 4–8 Digit PIN</string>
+    <string name="pin_setup_hint">New PIN (4–8 digits)</string>
+    <string name="pin_confirm_hint">Confirm PIN</string>
+    <string name="pin_disable_title">Verify Current PIN to Disable</string>
+    <string name="pin_btn_save">Save PIN</string>
+    <string name="pin_btn_disable">Disable</string>
+    <string name="pin_btn_cancel">Cancel</string>
+    <string name="pin_err_format">PIN must be 4 to 8 numeric digits.</string>
+    <string name="pin_err_mismatch">PINs do not match.</string>
+    <string name="pin_err_invalid">Incorrect PIN.</string>
+    <string name="pin_err_locked_fmt">Too many failed attempts. Retry in %1$ds.</string>
+    <string name="pin_err_crypto">Unable to protect PIN with Android Keystore.</string>
+    <string name="pin_toast_enabled">PIN protection enabled</string>
+    <string name="pin_toast_disabled">PIN protection disabled</string>
+
+    <string name="section_mode">Operating Mode</string>
+    <string name="mode_gamer_short">Gamer Avatar</string>
+    <string name="mode_awake_short">Keep-Awake</string>
+    <string name="mode_gamer_title">Mode 1: Gamer Avatar Controller</string>
+    <string name="mode_gamer_desc">Every 60s: 500ms MOVE forward swipe (-150px Y), 150ms delay, 50ms JUMP tap. Auto-stops if foreground app changes.</string>
+    <string name="mode_keep_awake_title">Mode 2: Screen Keep-Awake / Cursor</string>
+    <string name="mode_keep_awake_desc">Applies FLAG_KEEP_SCREEN_ON while overlay is visible and sends a best-effort 10ms micro-tap at (5,5) every 30s. Does not bypass Android Doze or guarantee full device sleep prevention.</string>
+
+    <string name="section_target_package">Target Game Package (Optional)</string>
+    <string name="hint_target_package">e.g. com.example.game (blank = auto-detect)</string>
+    <string name="save_package">Save</string>
+    <string name="package_saved_toast">Target game package saved</string>
+
+    <string name="launch_controller">Launch Floating Controller</string>
+    <string name="permissions_required_toast">Grant Display Over Other Apps and enable the Accessibility Service first.</string>
+    <string name="overlay_launch_failed">Unable to start overlay service.</string>
+    <string name="settings_open_failed">Unable to open system settings screen.</string>
+
+    <string name="pill_mode_gamer">GAMER</string>
+    <string name="pill_mode_awake">AWAKE</string>
+    <string name="pill_status_active">ACTIVE</string>
+    <string name="pill_status_stopped">STOPPED</string>
+    <string name="pill_timer_running_label">RUNNING</string>
+    <string name="pill_timer_next_label">NEXT ACTION</string>
+    <string name="timer_zero">00:00:00</string>
+    <string name="pill_start">Start</string>
+    <string name="pill_stop">Stop</string>
+    <string name="pill_targets">Targets</string>
+    <string name="pill_save_targets">Save</string>
+    <string name="pill_emergency_stop">E-STOP</string>
+    <string name="pill_close">Close</string>
+    <string name="pill_drag_handle">:::</string>
+
+    <string name="marker_move_label">MOVE</string>
+    <string name="marker_jump_label">JUMP</string>
+
+    <string name="toast_targets_saved">Targets saved</string>
+    <string name="toast_accessibility_disconnected">Accessibility service not connected</string>
+    <string name="toast_mode2_no_targets">Keep-Awake mode uses fixed (5,5) micro-tap</string>
+
+    <string name="notification_channel_name">FloatControl Overlay</string>
+    <string name="notification_channel_desc">Keeps the floating automation controller active</string>
+    <string name="notification_title">FloatControl Active</string>
+    <string name="notification_body_gamer_idle">Gamer Mode ready (Stopped)</string>
+    <string name="notification_body_gamer_running">Gamer Mode running (60s cycle)</string>
+    <string name="notification_body_awake_idle">Keep-Awake Mode ready (Stopped)</string>
+    <string name="notification_body_awake_running">Keep-Awake Mode active (30s micro-tap)</string>
+    <string name="notification_action_emergency_stop">Emergency Stop</string>
+    <string name="notification_action_stop">Close</string>
+
+    <string-array name="pin_timeout_labels">
+        <item>Immediate (on background)</item>
+        <item>30 seconds</item>
+        <item>1 minute</item>
+        <item>5 minutes</item>
+        <item>15 minutes</item>
+    </string-array>
+</resources>

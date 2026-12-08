@@ -1,0 +1,312 @@
+package com.floatcontrol.overlay;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Point;
+import android.graphics.drawable.GradientDrawable;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.widget.TextView;
+
+import com.floatcontrol.R;
+import com.floatcontrol.automation.AutomationTimer;
+import com.floatcontrol.automation.KeepAwakeController;
+import com.floatcontrol.storage.PreferenceManager;
+import com.floatcontrol.utils.DeviceUtils;
+
+/**
+ * Compact draggable floating controller pill hosting FloatControl title, live RUNNING and
+ * NEXT ACTION timers, Start/Stop, Target Setup, Emergency Stop, Close, status indicator,
+ * and active mode badge.
+ */
+public final class FloatingController implements KeepAwakeController.KeepAwakeHost {
+
+    public interface Callback {
+        void onToggleStartStop();
+
+        void onToggleTargetSetup();
+
+        void onEmergencyStopRequested();
+
+        void onCloseRequested();
+    }
+
+    private final Context context;
+    private final OverlayWindowManager windowManager;
+    private final PreferenceManager preferenceManager;
+    private final Callback callback;
+    private final View rootView;
+    private final WindowManager.LayoutParams layoutParams;
+
+    private final View statusDot;
+    private final TextView tvStatusLabel;
+    private final TextView tvModeBadge;
+    private final TextView tvRunningTimer;
+    private final TextView tvNextAction;
+    private final TextView btnToggleRun;
+    private final TextView btnTargetSetup;
+    private final TextView btnEmergencyStop;
+    private final TextView btnCloseOverlay;
+
+    private boolean attached;
+
+    public FloatingController(
+            Context context,
+            OverlayWindowManager windowManager,
+            PreferenceManager preferenceManager,
+            Callback callback
+    ) {
+        this.context = context;
+        this.windowManager = windowManager;
+        this.preferenceManager = preferenceManager;
+        this.callback = callback;
+
+        this.rootView = LayoutInflater.from(context).inflate(R.layout.floating_controller, null);
+        this.statusDot = rootView.findViewById(R.id.viewStatusDot);
+        this.tvStatusLabel = rootView.findViewById(R.id.tvStatusLabel);
+        this.tvModeBadge = rootView.findViewById(R.id.tvModeBadge);
+        this.tvRunningTimer = rootView.findViewById(R.id.tvRunningTimer);
+        this.tvNextAction = rootView.findViewById(R.id.tvNextAction);
+        this.btnToggleRun = rootView.findViewById(R.id.btnToggleRun);
+        this.btnTargetSetup = rootView.findViewById(R.id.btnTargetSetup);
+        this.btnEmergencyStop = rootView.findViewById(R.id.btnEmergencyStop);
+        this.btnCloseOverlay = rootView.findViewById(R.id.btnCloseOverlay);
+
+        int defaultX = DeviceUtils.dpToPx(context, 16);
+        int defaultY = DeviceUtils.dpToPx(context, 96);
+        Point screen = DeviceUtils.getScreenSize(context);
+        int startX = DeviceUtils.clampInt(
+                preferenceManager.getPillX(defaultX),
+                0,
+                Math.max(0, screen.x - DeviceUtils.dpToPx(context, 220))
+        );
+        int startY = DeviceUtils.clampInt(
+                preferenceManager.getPillY(defaultY),
+                0,
+                Math.max(0, screen.y - DeviceUtils.dpToPx(context, 120))
+        );
+
+        this.layoutParams = windowManager.createOverlayParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                startX,
+                startY,
+                false
+        );
+
+        bindInteractions();
+        updateUi(
+                preferenceManager.getSelectedMode(),
+                false,
+                false,
+                new AutomationTimer.StatusSnapshot(false, 0, false, 0L, 0L)
+        );
+    }
+
+    public boolean show() {
+        if (attached) {
+            return true;
+        }
+        attached = windowManager.addView(rootView, layoutParams);
+        return attached;
+    }
+
+    public void hide() {
+        if (!attached) {
+            return;
+        }
+        setKeepScreenOn(false);
+        windowManager.removeView(rootView);
+        attached = false;
+    }
+
+    public void updateUi(
+            int mode,
+            boolean isRunning,
+            boolean isTargetSetupActive,
+            AutomationTimer.StatusSnapshot snapshot
+    ) {
+        if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
+            tvModeBadge.setText(R.string.pill_mode_awake);
+            btnTargetSetup.setAlpha(0.55f);
+        } else {
+            tvModeBadge.setText(R.string.pill_mode_gamer);
+            btnTargetSetup.setAlpha(1.0f);
+        }
+
+        if (isRunning) {
+            tvStatusLabel.setText(R.string.pill_status_active);
+            tvStatusLabel.setTextColor(context.getColor(R.color.accent_green));
+            btnToggleRun.setText(R.string.pill_stop);
+            btnToggleRun.setBackgroundResource(R.drawable.bg_button_secondary);
+            btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
+            tintStatusDot(context.getColor(R.color.accent_green));
+        } else {
+            tvStatusLabel.setText(R.string.pill_status_stopped);
+            tvStatusLabel.setTextColor(context.getColor(R.color.text_secondary));
+            btnToggleRun.setText(R.string.pill_start);
+            btnToggleRun.setBackgroundResource(R.drawable.bg_button_primary);
+            btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
+            tintStatusDot(context.getColor(R.color.accent_red));
+        }
+
+        if (isTargetSetupActive && mode == PreferenceManager.MODE_GAMER_AVATAR) {
+            btnTargetSetup.setText(R.string.pill_save_targets);
+            btnTargetSetup.setBackgroundResource(R.drawable.bg_badge_ok);
+        } else {
+            btnTargetSetup.setText(R.string.pill_targets);
+            btnTargetSetup.setBackgroundResource(R.drawable.bg_button_secondary);
+        }
+
+        updateTimers(snapshot);
+    }
+
+    public void updateTimers(AutomationTimer.StatusSnapshot snapshot) {
+        if (snapshot == null || !snapshot.running) {
+            tvRunningTimer.setText(R.string.timer_zero);
+            tvRunningTimer.setTextColor(context.getColor(R.color.text_secondary));
+            tvNextAction.setText(R.string.pill_status_stopped);
+            tvNextAction.setTextColor(context.getColor(R.color.text_muted));
+            return;
+        }
+
+        tvRunningTimer.setText(snapshot.getFormattedRunningTime());
+        tvRunningTimer.setTextColor(context.getColor(R.color.text_primary));
+
+        String nextAction = snapshot.getFormattedNextAction();
+        tvNextAction.setText(nextAction);
+        if (AutomationTimer.STATE_EXECUTING.equals(nextAction)) {
+            tvNextAction.setTextColor(context.getColor(R.color.accent_primary));
+        } else {
+            tvNextAction.setTextColor(context.getColor(R.color.accent_green));
+        }
+    }
+
+    public void reclampToScreen() {
+        if (!attached) {
+            return;
+        }
+        Point screen = DeviceUtils.getScreenSize(context);
+        int pillWidth = rootView.getWidth() > 0 ? rootView.getWidth() : DeviceUtils.dpToPx(context, 220);
+        int pillHeight = rootView.getHeight() > 0 ? rootView.getHeight() : DeviceUtils.dpToPx(context, 120);
+
+        layoutParams.x = DeviceUtils.clampInt(layoutParams.x, 0, Math.max(0, screen.x - pillWidth));
+        layoutParams.y = DeviceUtils.clampInt(layoutParams.y, 0, Math.max(0, screen.y - pillHeight));
+        windowManager.updateView(rootView, layoutParams);
+    }
+
+    @Override
+    public void setKeepScreenOn(boolean keepScreenOn) {
+        if (attached) {
+            windowManager.setKeepScreenOn(rootView, layoutParams, keepScreenOn);
+        }
+    }
+
+    private void tintStatusDot(int color) {
+        if (statusDot.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) statusDot.getBackground().mutate()).setColor(color);
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void bindInteractions() {
+        btnToggleRun.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onToggleStartStop();
+            }
+        });
+
+        btnTargetSetup.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onToggleTargetSetup();
+            }
+        });
+
+        btnEmergencyStop.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onEmergencyStopRequested();
+            }
+        });
+
+        btnCloseOverlay.setOnClickListener(v -> {
+            if (callback != null) {
+                callback.onCloseRequested();
+            }
+        });
+
+        final int touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        View.OnTouchListener dragListener = new View.OnTouchListener() {
+            private int startParamX;
+            private int startParamY;
+            private float startRawX;
+            private float startRawY;
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (event == null) {
+                    return false;
+                }
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startParamX = layoutParams.x;
+                        startParamY = layoutParams.y;
+                        startRawX = event.getRawX();
+                        startRawY = event.getRawY();
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - startRawX;
+                        float dy = event.getRawY() - startRawY;
+                        if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                            dragging = true;
+                        }
+                        if (dragging) {
+                            Point screen = DeviceUtils.getScreenSize(context);
+                            int pillWidth = rootView.getWidth() > 0
+                                    ? rootView.getWidth()
+                                    : DeviceUtils.dpToPx(context, 220);
+                            int pillHeight = rootView.getHeight() > 0
+                                    ? rootView.getHeight()
+                                    : DeviceUtils.dpToPx(context, 120);
+
+                            layoutParams.x = DeviceUtils.clampInt(
+                                    startParamX + Math.round(dx),
+                                    0,
+                                    Math.max(0, screen.x - pillWidth)
+                            );
+                            layoutParams.y = DeviceUtils.clampInt(
+                                    startParamY + Math.round(dy),
+                                    0,
+                                    Math.max(0, screen.y - pillHeight)
+                            );
+                            windowManager.updateView(rootView, layoutParams);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (dragging) {
+                            preferenceManager.savePillPosition(layoutParams.x, layoutParams.y);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        };
+
+        rootView.setOnTouchListener(dragListener);
+        View pillHeader = rootView.findViewById(R.id.pillHeader);
+        if (pillHeader != null) {
+            pillHeader.setOnTouchListener(dragListener);
+        }
+        View pillTimerRow = rootView.findViewById(R.id.pillTimerRow);
+        if (pillTimerRow != null) {
+            pillTimerRow.setOnTouchListener(dragListener);
+        }
+    }
+}
