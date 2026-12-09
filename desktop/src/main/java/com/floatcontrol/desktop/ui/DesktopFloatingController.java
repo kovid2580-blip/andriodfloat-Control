@@ -56,7 +56,10 @@ public final class DesktopFloatingController extends JFrame {
     private final JButton btnDashboard;
     private final JButton btnHide;
 
+    private final SwingHoldButtonHelper holdHelper = new SwingHoldButtonHelper();
+
     private Point dragOffset;
+    private boolean running;
 
     public DesktopFloatingController(DesktopConfigStore configStore, Actions actions) {
         this.configStore = configStore;
@@ -158,22 +161,22 @@ public final class DesktopFloatingController extends JFrame {
         btnDashboard = makePillButton("Dash", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
         btnHide = makePillButton("Hide", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_SECONDARY);
 
-        btnStartStop.addActionListener(e -> {
+        holdHelper.attach(btnStartStop, true, () -> running, () -> {
             if (actions != null) {
                 actions.onToggleStartStop();
             }
         });
-        btnEmergencyStop.addActionListener(e -> {
+        holdHelper.attach(btnEmergencyStop, true, () -> true, () -> {
             if (actions != null) {
                 actions.onEmergencyStop();
             }
         });
-        btnDashboard.addActionListener(e -> {
+        holdHelper.attach(btnDashboard, true, () -> true, () -> {
             if (actions != null) {
                 actions.onOpenDashboard();
             }
         });
-        btnHide.addActionListener(e -> {
+        holdHelper.attach(btnHide, true, () -> true, () -> {
             if (actions != null) {
                 actions.onHideFloating();
             }
@@ -211,11 +214,14 @@ public final class DesktopFloatingController extends JFrame {
             lblModeBadge.setText("BOUNCE");
         }
 
-        if (snapshot != null && snapshot.running) {
+        this.running = snapshot != null && snapshot.running;
+        if (this.running) {
             statusDot.setDotColor(ThemePalette.ACCENT_GREEN);
             lblStatusBadge.setText("ACTIVE");
             lblStatusBadge.setForeground(ThemePalette.ACCENT_GREEN);
-            btnStartStop.setText("Stop");
+            if (!holdHelper.isHolding(btnStartStop)) {
+                btnStartStop.setText("Stop");
+            }
             btnStartStop.setBackground(ThemePalette.BG_ELEVATED);
 
             lblRunningTimer.setText(snapshot.getFormattedRunningTime());
@@ -235,7 +241,9 @@ public final class DesktopFloatingController extends JFrame {
             statusDot.setDotColor(ThemePalette.ACCENT_RED);
             lblStatusBadge.setText("STOPPED");
             lblStatusBadge.setForeground(ThemePalette.TEXT_SECONDARY);
-            btnStartStop.setText("Start");
+            if (!holdHelper.isHolding(btnStartStop)) {
+                btnStartStop.setText("Start");
+            }
             btnStartStop.setBackground(ThemePalette.ACCENT_PRIMARY);
 
             lblRunningTimer.setText("00:00:00");
@@ -250,6 +258,20 @@ public final class DesktopFloatingController extends JFrame {
             lblNextAction.setText("STOPPED");
             lblNextAction.setForeground(ThemePalette.TEXT_MUTED);
         }
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        if (!visible) {
+            holdHelper.cancelAll();
+        }
+        super.setVisible(visible);
+    }
+
+    @Override
+    public void dispose() {
+        holdHelper.cancelAll();
+        super.dispose();
     }
 
     private void attachDragSupport(JPanel panel) {

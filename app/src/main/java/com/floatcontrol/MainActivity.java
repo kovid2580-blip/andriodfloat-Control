@@ -45,6 +45,7 @@ import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
+import com.floatcontrol.utils.HoldToConfirmTouchHelper;
 import com.floatcontrol.utils.PermissionHelper;
 
 import java.io.File;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
     private PreferenceManager preferenceManager;
     private PinManager pinManager;
     private Handler mainHandler;
+    private HoldToConfirmTouchHelper holdHelper;
 
     private TextView tvSecuritySummaryBadge;
     private TextView tvOverlayStatus;
@@ -163,6 +165,7 @@ public class MainActivity extends Activity {
         preferenceManager = new PreferenceManager(this);
         pinManager = new PinManager(this);
         mainHandler = new Handler(Looper.getMainLooper());
+        holdHelper = new HoldToConfirmTouchHelper();
 
         applySystemBarInsets();
         bindViews();
@@ -184,6 +187,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (holdHelper != null) {
+            holdHelper.cancelAll();
+        }
         stopFrameMonitor();
         stopDashboardTimer();
         unregisterAutomationReceiver();
@@ -270,9 +276,9 @@ public class MainActivity extends Activity {
         bindDiagnosticsViews();
 
         Button btnEmergencyStop = findViewById(R.id.btnMainEmergencyStop);
-        btnEmergencyStop.setOnClickListener(v -> triggerEmergencyStop());
+        holdHelper.attach(btnEmergencyStop, false, () -> true, this::triggerEmergencyStop);
 
-        btnDashboardStop.setOnClickListener(v -> {
+        holdHelper.attach(btnDashboardStop, false, () -> true, () -> {
             GameAccessibilityService service = GameAccessibilityService.getInstance();
             if (service != null) {
                 service.stopAutomation("Stopped from dashboard");
@@ -379,7 +385,7 @@ public class MainActivity extends Activity {
         });
 
         Button btnClearLocalData = findViewById(R.id.btnClearLocalData);
-        btnClearLocalData.setOnClickListener(v -> {
+        holdHelper.attach(btnClearLocalData, false, () -> true, () -> {
             if (!ensureProtectedUnlocked()) {
                 return;
             }

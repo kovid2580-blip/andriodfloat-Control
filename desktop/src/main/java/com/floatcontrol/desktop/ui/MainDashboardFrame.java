@@ -116,6 +116,7 @@ public final class MainDashboardFrame extends JFrame {
     private final DesktopAutomationService automationService;
     private final DesktopDiagnosticsService diagnosticsService;
     private final AppCallbacks appCallbacks;
+    private final SwingHoldButtonHelper holdHelper = new SwingHoldButtonHelper();
 
     private final JLabel lblOverviewStatus = new JLabel();
     private final JLabel lblOverviewMode = new JLabel();
@@ -242,6 +243,7 @@ public final class MainDashboardFrame extends JFrame {
 
             @Override
             public void windowClosing(WindowEvent e) {
+                holdHelper.cancelAll();
                 stopFrameMonitor();
             }
         });
@@ -281,7 +283,7 @@ public final class MainDashboardFrame extends JFrame {
                 BorderFactory.createEmptyBorder(8, 16, 8, 16)
         ));
         btnEmergencyStop.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        btnEmergencyStop.addActionListener(e -> triggerEmergencyStop());
+        holdHelper.attach(btnEmergencyStop, false, () -> true, this::triggerEmergencyStop);
 
         header.add(brand, BorderLayout.WEST);
         header.add(btnEmergencyStop, BorderLayout.EAST);
@@ -326,8 +328,8 @@ public final class MainDashboardFrame extends JFrame {
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
         actionRow.setOpaque(false);
-        btnOverviewStartStop.addActionListener(e -> toggleAutomation());
-        btnOverviewStop.addActionListener(e -> {
+        holdHelper.attach(btnOverviewStartStop, false, automationService::isRunning, this::toggleAutomation);
+        holdHelper.attach(btnOverviewStop, false, () -> true, () -> {
             automationService.stop("Stopped from dashboard");
             refreshDynamicStatus();
         });
@@ -338,7 +340,7 @@ public final class MainDashboardFrame extends JFrame {
             }
         });
         JButton btnExitApp = makeSecondaryButton("Exit FloatControl");
-        btnExitApp.addActionListener(e -> {
+        holdHelper.attach(btnExitApp, false, () -> true, () -> {
             if (appCallbacks != null) {
                 appCallbacks.onExitApplication();
             }
@@ -591,7 +593,7 @@ public final class MainDashboardFrame extends JFrame {
                         + "• No admin privileges, no drivers, no Windows Defender/EDR tampering, no global keylogger hooks."
         );
         JButton btnClearData = makeDangerButton("Clear All Local Data");
-        btnClearData.addActionListener(e -> clearAllLocalData());
+        holdHelper.attach(btnClearData, false, () -> true, this::clearAllLocalData);
         JPanel btnWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
         btnWrap.setOpaque(false);
         btnWrap.add(btnClearData);
@@ -903,7 +905,9 @@ public final class MainDashboardFrame extends JFrame {
             }
             lblOverviewStatus.setText("ACTIVE");
             lblOverviewStatus.setForeground(ThemePalette.ACCENT_GREEN);
-            btnOverviewStartStop.setText("Stop Automation");
+            if (!holdHelper.isHolding(btnOverviewStartStop)) {
+                btnOverviewStartStop.setText("Stop Automation");
+            }
             btnOverviewStop.setEnabled(true);
             lblOverviewSessionTimer.setText(snap.unlimitedSession
                     ? SessionTimerLogic.LABEL_UNLIMITED
@@ -913,7 +917,9 @@ public final class MainDashboardFrame extends JFrame {
             uiRefreshTimer.stop();
             lblOverviewStatus.setText("STOPPED");
             lblOverviewStatus.setForeground(ThemePalette.ACCENT_RED);
-            btnOverviewStartStop.setText("Start Automation");
+            if (!holdHelper.isHolding(btnOverviewStartStop)) {
+                btnOverviewStartStop.setText("Start Automation");
+            }
             btnOverviewStop.setEnabled(false);
             lblOverviewSessionTimer.setText(configStore.getSessionDuration().getDisplayLabel());
             if (snap.sessionStatus == SessionState.Status.EXPIRED) {
@@ -1331,6 +1337,21 @@ public final class MainDashboardFrame extends JFrame {
         ));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return b;
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        if (!visible) {
+            holdHelper.cancelAll();
+        }
+        super.setVisible(visible);
+    }
+
+    @Override
+    public void dispose() {
+        holdHelper.cancelAll();
+        stopFrameMonitor();
+        super.dispose();
     }
 
     private static void styleRadio(JRadioButton rb) {

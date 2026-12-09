@@ -17,6 +17,7 @@ import com.floatcontrol.automation.KeepAwakeController;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
+import com.floatcontrol.utils.HoldToConfirmTouchHelper;
 
 /**
  * Compact draggable floating controller pill hosting FloatControl title, live RUNNING and
@@ -70,7 +71,10 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     private final TextView btnEmergencyStop;
     private final TextView btnCloseOverlay;
 
+    private final HoldToConfirmTouchHelper holdHelper = new HoldToConfirmTouchHelper();
+
     private boolean attached;
+    private boolean running;
 
     public FloatingController(
             Context context,
@@ -143,6 +147,7 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     }
 
     public void hide() {
+        holdHelper.cancelAll();
         if (!attached) {
             return;
         }
@@ -157,10 +162,13 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
             boolean isTargetSetupActive,
             AutomationTimer.StatusSnapshot snapshot
     ) {
+        this.running = isRunning;
         if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
             tvModeBadge.setText(R.string.pill_mode_bounce);
             btnTargetSetup.setAlpha(0.55f);
-            btnBounceToggle.setText(R.string.pill_bounce_on);
+            if (!holdHelper.isHolding(btnBounceToggle)) {
+                btnBounceToggle.setText(R.string.pill_bounce_on);
+            }
             btnBounceToggle.setBackgroundResource(R.drawable.bg_badge_ok);
             btnBounceToggle.setTextColor(context.getColor(R.color.accent_green));
             bounceParamsRow.setVisibility(View.VISIBLE);
@@ -180,7 +188,9 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
                 tvModeBadge.setText(R.string.pill_mode_gamer);
                 btnTargetSetup.setAlpha(1.0f);
             }
-            btnBounceToggle.setText(R.string.pill_bounce_off);
+            if (!holdHelper.isHolding(btnBounceToggle)) {
+                btnBounceToggle.setText(R.string.pill_bounce_off);
+            }
             btnBounceToggle.setBackgroundResource(R.drawable.bg_button_secondary);
             btnBounceToggle.setTextColor(context.getColor(R.color.text_secondary));
             bounceParamsRow.setVisibility(View.GONE);
@@ -189,24 +199,32 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         if (isRunning) {
             tvStatusLabel.setText(R.string.pill_status_active);
             tvStatusLabel.setTextColor(context.getColor(R.color.accent_green));
-            btnToggleRun.setText(R.string.pill_stop);
+            if (!holdHelper.isHolding(btnToggleRun)) {
+                btnToggleRun.setText(R.string.pill_stop);
+            }
             btnToggleRun.setBackgroundResource(R.drawable.bg_button_secondary);
             btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
             tintStatusDot(context.getColor(R.color.accent_green));
         } else {
             tvStatusLabel.setText(R.string.pill_status_stopped);
             tvStatusLabel.setTextColor(context.getColor(R.color.text_secondary));
-            btnToggleRun.setText(R.string.pill_start);
+            if (!holdHelper.isHolding(btnToggleRun)) {
+                btnToggleRun.setText(R.string.pill_start);
+            }
             btnToggleRun.setBackgroundResource(R.drawable.bg_button_primary);
             btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
             tintStatusDot(context.getColor(R.color.accent_red));
         }
 
         if (isTargetSetupActive && mode == PreferenceManager.MODE_GAMER_AVATAR) {
-            btnTargetSetup.setText(R.string.pill_save_targets);
+            if (!holdHelper.isHolding(btnTargetSetup)) {
+                btnTargetSetup.setText(R.string.pill_save_targets);
+            }
             btnTargetSetup.setBackgroundResource(R.drawable.bg_badge_ok);
         } else {
-            btnTargetSetup.setText(R.string.pill_targets);
+            if (!holdHelper.isHolding(btnTargetSetup)) {
+                btnTargetSetup.setText(R.string.pill_targets);
+            }
             btnTargetSetup.setBackgroundResource(R.drawable.bg_button_secondary);
         }
 
@@ -277,55 +295,55 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
 
     @SuppressLint("ClickableViewAccessibility")
     private void bindInteractions() {
-        btnBounceToggle.setOnClickListener(v -> {
+        holdHelper.attach(btnBounceToggle, true, () -> true, () -> {
             if (callback != null) {
                 callback.onToggleRandomBounceMode();
             }
         });
 
-        btnSpeedDown.setOnClickListener(v -> {
+        holdHelper.attach(btnSpeedDown, true, () -> true, () -> {
             if (callback != null) {
                 callback.onBounceSpeedDelta(-SPEED_STEP_PX);
             }
         });
 
-        btnSpeedUp.setOnClickListener(v -> {
+        holdHelper.attach(btnSpeedUp, true, () -> true, () -> {
             if (callback != null) {
                 callback.onBounceSpeedDelta(SPEED_STEP_PX);
             }
         });
 
-        btnRandomDown.setOnClickListener(v -> {
+        holdHelper.attach(btnRandomDown, true, () -> true, () -> {
             if (callback != null) {
                 callback.onBounceRandomnessDelta(-RANDOMNESS_STEP);
             }
         });
 
-        btnRandomUp.setOnClickListener(v -> {
+        holdHelper.attach(btnRandomUp, true, () -> true, () -> {
             if (callback != null) {
                 callback.onBounceRandomnessDelta(RANDOMNESS_STEP);
             }
         });
 
-        btnToggleRun.setOnClickListener(v -> {
+        holdHelper.attach(btnToggleRun, true, () -> running, () -> {
             if (callback != null) {
                 callback.onToggleStartStop();
             }
         });
 
-        btnTargetSetup.setOnClickListener(v -> {
+        holdHelper.attach(btnTargetSetup, true, () -> true, () -> {
             if (callback != null) {
                 callback.onToggleTargetSetup();
             }
         });
 
-        btnEmergencyStop.setOnClickListener(v -> {
+        holdHelper.attach(btnEmergencyStop, true, () -> true, () -> {
             if (callback != null) {
                 callback.onEmergencyStopRequested();
             }
         });
 
-        btnCloseOverlay.setOnClickListener(v -> {
+        holdHelper.attach(btnCloseOverlay, true, () -> true, () -> {
             if (callback != null) {
                 callback.onCloseRequested();
             }
