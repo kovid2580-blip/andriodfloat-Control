@@ -10,6 +10,7 @@ import com.floatcontrol.shared.timers.SessionTimerLogic;
 public final class AutomationTimer {
 
     public static final String STATE_EXECUTING = AutomationTimerCalculator.STATE_EXECUTING;
+    public static final String STATE_PAUSED = AutomationTimerCalculator.STATE_PAUSED;
     public static final String STATE_STOPPED = AutomationTimerCalculator.STATE_STOPPED;
 
     public interface TimeSource {
@@ -18,6 +19,7 @@ public final class AutomationTimer {
 
     public static final class StatusSnapshot {
         public final boolean running;
+        public final boolean paused;
         public final int activeMode;
         public final boolean executing;
         public final long elapsedMs;
@@ -55,7 +57,32 @@ public final class AutomationTimer {
                 long sessionRemainingMs,
                 SessionState.Status sessionStatus
         ) {
+            this(
+                    running,
+                    false,
+                    activeMode,
+                    executing,
+                    elapsedMs,
+                    nextActionRemainingMs,
+                    unlimitedSession,
+                    sessionRemainingMs,
+                    sessionStatus
+            );
+        }
+
+        public StatusSnapshot(
+                boolean running,
+                boolean paused,
+                int activeMode,
+                boolean executing,
+                long elapsedMs,
+                long nextActionRemainingMs,
+                boolean unlimitedSession,
+                long sessionRemainingMs,
+                SessionState.Status sessionStatus
+        ) {
             this.running = running;
+            this.paused = paused;
             this.activeMode = activeMode;
             this.executing = executing;
             this.elapsedMs = Math.max(0L, elapsedMs);
@@ -72,6 +99,9 @@ public final class AutomationTimer {
         }
 
         public String getFormattedNextAction() {
+            if (paused) {
+                return STATE_PAUSED;
+            }
             if (!running) {
                 return STATE_STOPPED;
             }
@@ -82,7 +112,7 @@ public final class AutomationTimer {
         }
 
         public String getFormattedSessionRemaining() {
-            if (!running) {
+            if (!running && !paused) {
                 return unlimitedSession ? SessionTimerLogic.LABEL_UNLIMITED : "00:00:00";
             }
             if (unlimitedSession) {

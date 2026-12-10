@@ -23,6 +23,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".gamer.GamerDashboardActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".mouse.MouseDashboardActivity"
+            android:exported="false" />
+
         <service
             android:name=".service.OverlayService"
             android:exported="false"

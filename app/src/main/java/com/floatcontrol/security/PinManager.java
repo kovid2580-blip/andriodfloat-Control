@@ -89,6 +89,8 @@ public final class PinManager {
         }
     }
 
+    private static volatile PinManager sharedInstance;
+
     private final SharedPreferences securityPrefs;
     private final Clock clock;
     private final KeyProtector keyProtector;
@@ -97,6 +99,20 @@ public final class PinManager {
     private boolean sessionUnlocked;
     private long lastActivityElapsedMs;
     private boolean backgrounded;
+
+    public static PinManager getSharedInstance(Context context) {
+        PinManager current = sharedInstance;
+        if (current == null) {
+            synchronized (PinManager.class) {
+                current = sharedInstance;
+                if (current == null) {
+                    current = new PinManager(context.getApplicationContext());
+                    sharedInstance = current;
+                }
+            }
+        }
+        return current;
+    }
 
     public PinManager(Context context) {
         this(

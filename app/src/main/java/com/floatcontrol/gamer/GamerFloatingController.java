@@ -1,4 +1,4 @@
-package com.floatcontrol.overlay;
+package com.floatcontrol.gamer;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -14,25 +14,30 @@ import android.widget.TextView;
 import com.floatcontrol.R;
 import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.automation.KeepAwakeController;
+import com.floatcontrol.overlay.OverlayWindowManager;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 import com.floatcontrol.utils.HoldToConfirmTouchHelper;
 
 /**
- * Compact draggable floating controller pill hosting FloatControl title, live RUNNING and
- * NEXT ACTION timers, Random Bounce Mode toggle/tuning, Start/Stop, Target Setup,
- * Emergency Stop, Close, status indicator, and active mode badge.
+ * Independent Gamer Floating Control Panel hosting strictly gaming controls:
+ * Start/Pause/Resume, Stop, Move target toggle, Jump target toggle, Random Bounce toggle & tuning,
+ * live Session timers, Emergency Stop, and Close.
  */
-public final class FloatingController implements KeepAwakeController.KeepAwakeHost {
+public final class GamerFloatingController implements KeepAwakeController.KeepAwakeHost {
 
     public static final float SPEED_STEP_PX = 120f;
     public static final float RANDOMNESS_STEP = 0.15f;
 
     public interface Callback {
-        void onToggleStartStop();
+        void onToggleStartPause();
 
-        void onToggleTargetSetup();
+        void onStopGamer();
+
+        void onToggleMoveTarget();
+
+        void onToggleJumpTarget();
 
         void onToggleRandomBounceMode();
 
@@ -66,17 +71,18 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     private final TextView btnSpeedUp;
     private final TextView btnRandomDown;
     private final TextView btnRandomUp;
-    private final TextView btnToggleRun;
-    private final TextView btnTargetSetup;
+    private final TextView btnStartPause;
+    private final TextView btnGamerStop;
+    private final TextView btnMoveTarget;
+    private final TextView btnJumpTarget;
     private final TextView btnEmergencyStop;
     private final TextView btnCloseOverlay;
-
     private final HoldToConfirmTouchHelper holdHelper = new HoldToConfirmTouchHelper();
 
     private boolean attached;
     private boolean running;
 
-    public FloatingController(
+    public GamerFloatingController(
             Context context,
             OverlayWindowManager windowManager,
             PreferenceManager preferenceManager,
@@ -102,8 +108,10 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         this.btnSpeedUp = rootView.findViewById(R.id.btnSpeedUp);
         this.btnRandomDown = rootView.findViewById(R.id.btnRandomDown);
         this.btnRandomUp = rootView.findViewById(R.id.btnRandomUp);
-        this.btnToggleRun = rootView.findViewById(R.id.btnToggleRun);
-        this.btnTargetSetup = rootView.findViewById(R.id.btnTargetSetup);
+        this.btnStartPause = rootView.findViewById(R.id.btnStartPause);
+        this.btnGamerStop = rootView.findViewById(R.id.btnGamerStop);
+        this.btnMoveTarget = rootView.findViewById(R.id.btnMoveTarget);
+        this.btnJumpTarget = rootView.findViewById(R.id.btnJumpTarget);
         this.btnEmergencyStop = rootView.findViewById(R.id.btnEmergencyStop);
         this.btnCloseOverlay = rootView.findViewById(R.id.btnCloseOverlay);
 
@@ -113,12 +121,12 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         int startX = DeviceUtils.clampInt(
                 preferenceManager.getPillX(defaultX),
                 0,
-                Math.max(0, screen.x - DeviceUtils.dpToPx(context, 240))
+                Math.max(0, screen.x - DeviceUtils.dpToPx(context, 250))
         );
         int startY = DeviceUtils.clampInt(
                 preferenceManager.getPillY(defaultY),
                 0,
-                Math.max(0, screen.y - DeviceUtils.dpToPx(context, 150))
+                Math.max(0, screen.y - DeviceUtils.dpToPx(context, 180))
         );
 
         this.layoutParams = windowManager.createOverlayParams(
@@ -132,6 +140,8 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         bindInteractions();
         updateUi(
                 preferenceManager.getSelectedMode(),
+                false,
+                false,
                 false,
                 false,
                 new AutomationTimer.StatusSnapshot(false, 0, false, 0L, 0L)
@@ -159,13 +169,16 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
     public void updateUi(
             int mode,
             boolean isRunning,
-            boolean isTargetSetupActive,
+            boolean isPaused,
+            boolean isMoveMarkerActive,
+            boolean isJumpMarkerActive,
             AutomationTimer.StatusSnapshot snapshot
     ) {
         this.running = isRunning;
         if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
             tvModeBadge.setText(R.string.pill_mode_bounce);
-            btnTargetSetup.setAlpha(0.55f);
+            btnMoveTarget.setAlpha(0.55f);
+            btnJumpTarget.setAlpha(0.55f);
             if (!holdHelper.isHolding(btnBounceToggle)) {
                 btnBounceToggle.setText(R.string.pill_bounce_on);
             }
@@ -183,10 +196,12 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         } else {
             if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
                 tvModeBadge.setText(R.string.pill_mode_awake);
-                btnTargetSetup.setAlpha(0.55f);
+                btnMoveTarget.setAlpha(0.55f);
+                btnJumpTarget.setAlpha(0.55f);
             } else {
                 tvModeBadge.setText(R.string.pill_mode_gamer);
-                btnTargetSetup.setAlpha(1.0f);
+                btnMoveTarget.setAlpha(1.0f);
+                btnJumpTarget.setAlpha(1.0f);
             }
             if (!holdHelper.isHolding(btnBounceToggle)) {
                 btnBounceToggle.setText(R.string.pill_bounce_off);
@@ -199,40 +214,64 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
         if (isRunning) {
             tvStatusLabel.setText(R.string.pill_status_active);
             tvStatusLabel.setTextColor(context.getColor(R.color.accent_green));
-            if (!holdHelper.isHolding(btnToggleRun)) {
-                btnToggleRun.setText(R.string.pill_stop);
+            if (!holdHelper.isHolding(btnStartPause)) {
+                btnStartPause.setText(R.string.pill_pause);
             }
-            btnToggleRun.setBackgroundResource(R.drawable.bg_button_secondary);
-            btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
+            btnStartPause.setBackgroundResource(R.drawable.bg_button_secondary);
+            btnGamerStop.setEnabled(true);
+            btnGamerStop.setAlpha(1.0f);
             tintStatusDot(context.getColor(R.color.accent_green));
+        } else if (isPaused) {
+            tvStatusLabel.setText(R.string.pill_status_paused);
+            tvStatusLabel.setTextColor(context.getColor(R.color.accent_primary));
+            if (!holdHelper.isHolding(btnStartPause)) {
+                btnStartPause.setText(R.string.pill_resume);
+            }
+            btnStartPause.setBackgroundResource(R.drawable.bg_button_primary);
+            btnGamerStop.setEnabled(true);
+            btnGamerStop.setAlpha(1.0f);
+            tintStatusDot(context.getColor(R.color.accent_primary));
         } else {
             tvStatusLabel.setText(R.string.pill_status_stopped);
             tvStatusLabel.setTextColor(context.getColor(R.color.text_secondary));
-            if (!holdHelper.isHolding(btnToggleRun)) {
-                btnToggleRun.setText(R.string.pill_start);
+            if (!holdHelper.isHolding(btnStartPause)) {
+                btnStartPause.setText(R.string.pill_start);
             }
-            btnToggleRun.setBackgroundResource(R.drawable.bg_button_primary);
-            btnToggleRun.setTextColor(context.getColor(R.color.text_primary));
+            btnStartPause.setBackgroundResource(R.drawable.bg_button_primary);
+            btnGamerStop.setEnabled(false);
+            btnGamerStop.setAlpha(0.5f);
             tintStatusDot(context.getColor(R.color.accent_red));
         }
 
-        if (isTargetSetupActive && mode == PreferenceManager.MODE_GAMER_AVATAR) {
-            if (!holdHelper.isHolding(btnTargetSetup)) {
-                btnTargetSetup.setText(R.string.pill_save_targets);
+        if (isMoveMarkerActive && mode == PreferenceManager.MODE_GAMER_AVATAR) {
+            if (!holdHelper.isHolding(btnMoveTarget)) {
+                btnMoveTarget.setText(R.string.pill_save_move);
             }
-            btnTargetSetup.setBackgroundResource(R.drawable.bg_badge_ok);
+            btnMoveTarget.setBackgroundResource(R.drawable.bg_badge_ok);
         } else {
-            if (!holdHelper.isHolding(btnTargetSetup)) {
-                btnTargetSetup.setText(R.string.pill_targets);
+            if (!holdHelper.isHolding(btnMoveTarget)) {
+                btnMoveTarget.setText(R.string.pill_move_target);
             }
-            btnTargetSetup.setBackgroundResource(R.drawable.bg_button_secondary);
+            btnMoveTarget.setBackgroundResource(R.drawable.bg_button_secondary);
+        }
+
+        if (isJumpMarkerActive && mode == PreferenceManager.MODE_GAMER_AVATAR) {
+            if (!holdHelper.isHolding(btnJumpTarget)) {
+                btnJumpTarget.setText(R.string.pill_save_jump);
+            }
+            btnJumpTarget.setBackgroundResource(R.drawable.bg_badge_ok);
+        } else {
+            if (!holdHelper.isHolding(btnJumpTarget)) {
+                btnJumpTarget.setText(R.string.pill_jump_target);
+            }
+            btnJumpTarget.setBackgroundResource(R.drawable.bg_button_secondary);
         }
 
         updateTimers(snapshot);
     }
 
     public void updateTimers(AutomationTimer.StatusSnapshot snapshot) {
-        if (snapshot == null || !snapshot.running) {
+        if (snapshot == null || (!snapshot.running && !snapshot.paused)) {
             tvRunningTimer.setText(R.string.timer_zero);
             tvRunningTimer.setTextColor(context.getColor(R.color.text_secondary));
             SessionDuration configured = preferenceManager.getSessionDuration();
@@ -260,7 +299,9 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
 
         String nextAction = snapshot.getFormattedNextAction();
         tvNextAction.setText(nextAction);
-        if (AutomationTimer.STATE_EXECUTING.equals(nextAction)) {
+        if (AutomationTimer.STATE_PAUSED.equals(nextAction)) {
+            tvNextAction.setTextColor(context.getColor(R.color.accent_primary));
+        } else if (AutomationTimer.STATE_EXECUTING.equals(nextAction)) {
             tvNextAction.setTextColor(context.getColor(R.color.accent_primary));
         } else {
             tvNextAction.setTextColor(context.getColor(R.color.accent_green));
@@ -272,8 +313,8 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
             return;
         }
         Point screen = DeviceUtils.getScreenSize(context);
-        int pillWidth = rootView.getWidth() > 0 ? rootView.getWidth() : DeviceUtils.dpToPx(context, 240);
-        int pillHeight = rootView.getHeight() > 0 ? rootView.getHeight() : DeviceUtils.dpToPx(context, 150);
+        int pillWidth = rootView.getWidth() > 0 ? rootView.getWidth() : DeviceUtils.dpToPx(context, 250);
+        int pillHeight = rootView.getHeight() > 0 ? rootView.getHeight() : DeviceUtils.dpToPx(context, 180);
 
         layoutParams.x = DeviceUtils.clampInt(layoutParams.x, 0, Math.max(0, screen.x - pillWidth));
         layoutParams.y = DeviceUtils.clampInt(layoutParams.y, 0, Math.max(0, screen.y - pillHeight));
@@ -325,15 +366,28 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
             }
         });
 
-        holdHelper.attach(btnToggleRun, true, () -> running, () -> {
+        // Start & Resume execute immediately on single tap; Pause requires 5s continuous hold.
+        holdHelper.attach(btnStartPause, true, () -> running, () -> {
             if (callback != null) {
-                callback.onToggleStartStop();
+                callback.onToggleStartPause();
             }
         });
 
-        holdHelper.attach(btnTargetSetup, true, () -> true, () -> {
+        holdHelper.attach(btnGamerStop, true, () -> true, () -> {
             if (callback != null) {
-                callback.onToggleTargetSetup();
+                callback.onStopGamer();
+            }
+        });
+
+        holdHelper.attach(btnMoveTarget, true, () -> true, () -> {
+            if (callback != null) {
+                callback.onToggleMoveTarget();
+            }
+        });
+
+        holdHelper.attach(btnJumpTarget, true, () -> true, () -> {
+            if (callback != null) {
+                callback.onToggleJumpTarget();
             }
         });
 
@@ -380,10 +434,10 @@ public final class FloatingController implements KeepAwakeController.KeepAwakeHo
                             Point screen = DeviceUtils.getScreenSize(context);
                             int pillWidth = rootView.getWidth() > 0
                                     ? rootView.getWidth()
-                                    : DeviceUtils.dpToPx(context, 240);
+                                    : DeviceUtils.dpToPx(context, 250);
                             int pillHeight = rootView.getHeight() > 0
                                     ? rootView.getHeight()
-                                    : DeviceUtils.dpToPx(context, 150);
+                                    : DeviceUtils.dpToPx(context, 180);
 
                             layoutParams.x = DeviceUtils.clampInt(
                                     startParamX + Math.round(dx),

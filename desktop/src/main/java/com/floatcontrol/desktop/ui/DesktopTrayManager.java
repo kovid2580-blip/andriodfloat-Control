@@ -1,5 +1,7 @@
 package com.floatcontrol.desktop.ui;
 
+import com.floatcontrol.shared.modes.ActiveMode;
+
 import java.awt.AWTException;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
@@ -7,15 +9,15 @@ import java.awt.SystemTray;
 import java.awt.TrayIcon;
 
 /**
- * Transparent Windows System Tray integration showing live automation state with
- * Open Dashboard, Stop, Emergency Stop, and Exit controls. Never conceals activity.
+ * Transparent Windows System Tray integration showing active mode status with
+ * Open Mode Selector, Stop Active Mode, Emergency Stop (All), and Exit controls.
  */
 public final class DesktopTrayManager {
 
     public interface Actions {
-        void onOpenDashboard();
+        void onOpenModeSelector();
 
-        void onStopAutomation();
+        void onStopActiveMode();
 
         void onEmergencyStop();
 
@@ -33,21 +35,21 @@ public final class DesktopTrayManager {
             SystemTray tray = SystemTray.getSystemTray();
             PopupMenu menu = new PopupMenu();
 
-            MenuItem openItem = new MenuItem("Open FloatControl Dashboard");
+            MenuItem openItem = new MenuItem("Open FloatControl");
             openItem.addActionListener(e -> {
                 if (actions != null) {
-                    actions.onOpenDashboard();
+                    actions.onOpenModeSelector();
                 }
             });
 
-            MenuItem stopItem = new MenuItem("Stop Automation");
+            MenuItem stopItem = new MenuItem("Stop Active Mode");
             stopItem.addActionListener(e -> {
                 if (actions != null) {
-                    actions.onStopAutomation();
+                    actions.onStopActiveMode();
                 }
             });
 
-            MenuItem eStopItem = new MenuItem("Emergency Stop");
+            MenuItem eStopItem = new MenuItem("Emergency Stop (All)");
             eStopItem.addActionListener(e -> {
                 if (actions != null) {
                     actions.onEmergencyStop();
@@ -76,7 +78,7 @@ public final class DesktopTrayManager {
             trayIcon.setImageAutoSize(true);
             trayIcon.addActionListener(e -> {
                 if (actions != null) {
-                    actions.onOpenDashboard();
+                    actions.onOpenModeSelector();
                 }
             });
             tray.add(trayIcon);
@@ -87,15 +89,18 @@ public final class DesktopTrayManager {
         }
     }
 
-    public void updateStatus(boolean active) {
+    public void updateStatus(ActiveMode activeMode) {
         if (!installed || trayIcon == null) {
             return;
         }
+        boolean active = activeMode != null && activeMode != ActiveMode.ACTIVE_NONE;
         trayIcon.setImage(AppIcon.renderIcon(
                 16,
                 active ? ThemePalette.ACCENT_GREEN : ThemePalette.ACCENT_RED
         ));
-        trayIcon.setToolTip(active ? "FloatControl — Active" : "FloatControl — Stopped");
+        trayIcon.setToolTip(active
+                ? "FloatControl — " + activeMode.getDisplayName() + " Active"
+                : "FloatControl — Stopped");
     }
 
     public void showNotification(String message) {

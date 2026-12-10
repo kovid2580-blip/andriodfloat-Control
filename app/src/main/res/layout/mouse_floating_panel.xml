@@ -1,0 +1,322 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mousePillRoot"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_pill"
+    android:orientation="vertical"
+    android:paddingStart="10dp"
+    android:paddingTop="7dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="8dp">
+
+    <!-- Header: Title, Mouse Badge, Status, Minimize/Expand, Drag Grip -->
+    <LinearLayout
+        android:id="@+id/mousePillHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="5dp">
+
+        <View
+            android:id="@+id/viewMouseDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:background="@drawable/ic_status_dot" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:text="@string/app_name"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/bg_button_secondary"
+            android:paddingStart="5dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="5dp"
+            android:paddingBottom="1dp"
+            android:text="@string/mouse_pill_badge"
+            android:textColor="@color/accent_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvMouseCoord"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:fontFamily="monospace"
+            android:textColor="@color/text_secondary"
+            android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/btnMouseMinExpand"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_button_secondary"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="@string/mouse_pill_min"
+            android:textColor="@color/text_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingEnd="0dp"
+            android:text="@string/pill_drag_handle"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Collapsible Mouse Control Body -->
+    <LinearLayout
+        android:id="@+id/mouseBodyContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Interactive Cursor Movement Pad -->
+        <TextView
+            android:id="@+id/viewMouseTouchpad"
+            android:layout_width="216dp"
+            android:layout_height="72dp"
+            android:layout_marginBottom="5dp"
+            android:background="@drawable/bg_button_secondary"
+            android:gravity="center"
+            android:text="@string/mouse_pill_touchpad"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
+        <!-- Directional Step Controls & Speed -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnCursorLeft"
+                android:layout_width="28dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="◀"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnCursorUp"
+                android:layout_width="28dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="▲"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnCursorDown"
+                android:layout_width="28dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="▼"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnCursorRight"
+                android:layout_width="28dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnMouseSpeedDown"
+                android:layout_width="24dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/pill_minus"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvMouseSpeedValue"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="28px"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnMouseSpeedUp"
+                android:layout_width="24dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/pill_plus"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Click & Scroll Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnLeftClick"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_button_primary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/mouse_pill_lclick"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnDoubleClick"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/mouse_pill_dclick"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnRightClick"
+                android:layout_width="46dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/mouse_pill_rclick"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnScrollUp"
+                android:layout_width="40dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/mouse_pill_scrup"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnScrollDown"
+                android:layout_width="40dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_button_secondary"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:text="@string/mouse_pill_scrdown"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom Status & Stop Floating Mouse Row (Visible even when minimized) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvMouseStatusAction"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/mouse_pill_active"
+            android:textColor="@color/accent_green"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnMouseStop"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_button_danger"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:minWidth="52dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/pill_stop"
+            android:textColor="@color/accent_red"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

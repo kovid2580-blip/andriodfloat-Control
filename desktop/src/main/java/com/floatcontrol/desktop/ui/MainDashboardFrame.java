@@ -2,6 +2,8 @@ package com.floatcontrol.desktop.ui;
 
 import com.floatcontrol.desktop.automation.DesktopAutomationService;
 import com.floatcontrol.desktop.diagnostics.DesktopDiagnosticsService;
+import com.floatcontrol.desktop.modes.DesktopGamerModeController;
+import com.floatcontrol.desktop.modes.DesktopModeManager;
 import com.floatcontrol.desktop.security.DesktopConfigStore;
 import com.floatcontrol.desktop.security.WindowsPinManager;
 import com.floatcontrol.desktop.windows.WindowsDisplayMonitor;
@@ -76,7 +78,11 @@ import javax.swing.UIManager;
 public final class MainDashboardFrame extends JFrame {
 
     public interface AppCallbacks {
+        void onBackToModeSelector();
+
         void onShowFloatingController();
+
+        void onEmergencyStopAll();
 
         void onExitApplication();
     }
@@ -114,6 +120,8 @@ public final class MainDashboardFrame extends JFrame {
     private final DesktopConfigStore configStore;
     private final WindowsPinManager pinManager;
     private final DesktopAutomationService automationService;
+    private final DesktopModeManager modeManager;
+    private final DesktopGamerModeController gamerController;
     private final DesktopDiagnosticsService diagnosticsService;
     private final AppCallbacks appCallbacks;
     private final SwingHoldButtonHelper holdHelper = new SwingHoldButtonHelper();
@@ -181,17 +189,20 @@ public final class MainDashboardFrame extends JFrame {
             DesktopConfigStore configStore,
             WindowsPinManager pinManager,
             DesktopAutomationService automationService,
+            DesktopModeManager modeManager,
             DesktopDiagnosticsService diagnosticsService,
             AppCallbacks appCallbacks
     ) {
         this.configStore = configStore;
         this.pinManager = pinManager;
         this.automationService = automationService;
+        this.modeManager = modeManager;
+        this.gamerController = modeManager.getGamerController();
         this.diagnosticsService = diagnosticsService;
         this.appCallbacks = appCallbacks;
 
         applyDarkDefaults();
-        setTitle("FloatControl — Gaming Utility & Input Diagnostics");
+        setTitle("FloatControl — Gamer Mode");
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
         setSize(860, 680);
         setMinimumSize(new Dimension(720, 560));
@@ -262,16 +273,29 @@ public final class MainDashboardFrame extends JFrame {
                 BorderFactory.createEmptyBorder(10, 14, 10, 14)
         ));
 
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        left.setOpaque(false);
+        JButton btnBack = SwingUiKit.makeSecondaryButton("← Back to Modes");
+        btnBack.addActionListener(e -> {
+            if (appCallbacks != null) {
+                appCallbacks.onBackToModeSelector();
+            }
+        });
+
         JPanel brand = new JPanel(new BorderLayout(0, 2));
         brand.setOpaque(false);
-        JLabel title = new JLabel("FloatControl");
+        JLabel title = new JLabel("Gamer Mode");
         title.setForeground(ThemePalette.TEXT_PRIMARY);
-        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
-        JLabel subtitle = new JLabel(FloatControlConfig.PRODUCT_CATEGORY + " · v" + FloatControlConfig.APP_VERSION);
+        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 19));
+        JLabel subtitle = new JLabel("Gaming automation, movement controls and session management · v"
+                + FloatControlConfig.APP_VERSION);
         subtitle.setForeground(ThemePalette.TEXT_SECONDARY);
         subtitle.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
         brand.add(title, BorderLayout.NORTH);
         brand.add(subtitle, BorderLayout.SOUTH);
+
+        left.add(btnBack);
+        left.add(brand);
 
         JButton btnEmergencyStop = new JButton("EMERGENCY STOP");
         btnEmergencyStop.setFocusable(false);
@@ -285,7 +309,7 @@ public final class MainDashboardFrame extends JFrame {
         btnEmergencyStop.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         holdHelper.attach(btnEmergencyStop, false, () -> true, this::triggerEmergencyStop);
 
-        header.add(brand, BorderLayout.WEST);
+        header.add(left, BorderLayout.WEST);
         header.add(btnEmergencyStop, BorderLayout.EAST);
         return header;
     }
@@ -328,12 +352,9 @@ public final class MainDashboardFrame extends JFrame {
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
         actionRow.setOpaque(false);
-        holdHelper.attach(btnOverviewStartStop, false, automationService::isRunning, this::toggleAutomation);
-        holdHelper.attach(btnOverviewStop, false, () -> true, () -> {
-            automationService.stop("Stopped from dashboard");
-            refreshDynamicStatus();
-        });
-        JButton btnShowFloating = makeSecondaryButton("Show Floating Controller");
+        holdHelper.attach(btnOverviewStartStop, false, automationService::isRunning, this::toggleStartPause);
+        holdHelper.attach(btnOverviewStop, false, () -> true, this::stopGamerOnly);
+        JButton btnShowFloating = makeSecondaryButton("Show Gamer Floating Panel");
         btnShowFloating.addActionListener(e -> {
             if (appCallbacks != null) {
                 appCallbacks.onShowFloatingController();
@@ -852,49 +873,65 @@ public final class MainDashboardFrame extends JFrame {
         refreshDynamicStatus();
     }
 
-    public void toggleAutomation() {
+    public void toggleStartPause() {
         if (!pinManager.isUnlocked(configStore.getConfig().pinLockTimeoutMs)) {
             refreshPinGateVisibility();
             return;
         }
         pinManager.touchActivity();
         lblSessionNotice.setText(" ");
-        if (automationService.isRunning()) {
-            automationService.stop("Stopped by user");
+        if (gamerController.isRunning()) {
+            gamerController.pause("Paused by user");
+        } else if (gamerController.isPaused()) {
+            gamerController.resume();
         } else {
-            FloatControlConfig cfg = configStore.getConfig();
-            SessionDuration sessionDuration = configStore.getSessionDuration();
-            if (cfg.selectedMode == FloatControlConfig.MODE_KEEP_AWAKE) {
-                automationService.startKeepAwakeMicroCursor(cfg.lowDistractionMode, sessionDuration);
-            } else {
-                automationService.startRandomBounce(
-                        cfg.bounceSpeedPx,
-                        cfg.bounceRandomness,
-                        cfg.bounceMarginPx,
-                        cfg.multiMonitorEnabled,
-                        cfg.lowDistractionMode,
-                        configStore.isUseCustomStartPosition(),
-                        configStore.getCustomStartX(),
-                        configStore.getCustomStartY(),
-                        sessionDuration
-                );
-            }
+            gamerController.start();
         }
         refreshDynamicStatus();
+    }
+
+    public void stopGamerOnly() {
+        gamerController.stop("Stopped from Gamer Mode");
+        refreshDynamicStatus();
+    }
+
+    public void toggleBounceSubMode() {
+        if (!pinManager.isUnlocked(configStore.getConfig().pinLockTimeoutMs)) {
+            refreshPinGateVisibility();
+            return;
+        }
+        if (gamerController.isRunning() || gamerController.isPaused()) {
+            gamerController.stop("Gamer sub-mode switched");
+        }
+        FloatControlConfig cfg = configStore.getConfig();
+        int next = (cfg.selectedMode == FloatControlConfig.MODE_RANDOM_BOUNCE)
+                ? FloatControlConfig.MODE_KEEP_AWAKE
+                : FloatControlConfig.MODE_RANDOM_BOUNCE;
+        configStore.setSelectedMode(next);
+        syncControlsFromConfig();
+        refreshDynamicStatus();
+    }
+
+    public void toggleAutomation() {
+        toggleStartPause();
     }
 
     public void triggerEmergencyStop() {
         stopFrameMonitor();
         lblSessionNotice.setText(" ");
-        automationService.emergencyStop("Emergency stop triggered");
+        if (appCallbacks != null) {
+            appCallbacks.onEmergencyStopAll();
+        } else {
+            modeManager.emergencyStopAll("Emergency stop triggered");
+        }
         refreshDynamicStatus();
     }
 
     public void refreshDynamicStatus() {
         refreshPinGateVisibility();
-        AutomationTimerCalculator.StatusSnapshot snap = automationService.getStatusSnapshot();
+        AutomationTimerCalculator.StatusSnapshot snap = gamerController.getStatusSnapshot();
         FloatControlConfig cfg = configStore.getConfig();
-        int mode = snap.running ? snap.activeMode : cfg.selectedMode;
+        int mode = (snap.running || snap.paused) ? snap.activeMode : cfg.selectedMode;
         String modeLabel = (mode == FloatControlConfig.MODE_KEEP_AWAKE)
                 ? "Keep-Awake Micro-Cursor"
                 : "Random Bounce Movement";
@@ -906,13 +943,25 @@ public final class MainDashboardFrame extends JFrame {
             lblOverviewStatus.setText("ACTIVE");
             lblOverviewStatus.setForeground(ThemePalette.ACCENT_GREEN);
             if (!holdHelper.isHolding(btnOverviewStartStop)) {
-                btnOverviewStartStop.setText("Stop Automation");
+                btnOverviewStartStop.setText("Pause Automation");
             }
             btnOverviewStop.setEnabled(true);
             lblOverviewSessionTimer.setText(snap.unlimitedSession
                     ? SessionTimerLogic.LABEL_UNLIMITED
                     : ("Remaining: " + snap.getFormattedSessionRemaining()));
             lblSessionNotice.setText(" ");
+        } else if (snap.paused) {
+            uiRefreshTimer.stop();
+            lblOverviewStatus.setText("PAUSED");
+            lblOverviewStatus.setForeground(ThemePalette.ACCENT_PRIMARY);
+            if (!holdHelper.isHolding(btnOverviewStartStop)) {
+                btnOverviewStartStop.setText("Resume Automation");
+            }
+            btnOverviewStop.setEnabled(true);
+            lblOverviewSessionTimer.setText(snap.unlimitedSession
+                    ? SessionTimerLogic.LABEL_UNLIMITED
+                    : ("Remaining: " + snap.getFormattedSessionRemaining()));
+            lblSessionNotice.setText("Gamer automation paused.");
         } else {
             uiRefreshTimer.stop();
             lblOverviewStatus.setText("STOPPED");

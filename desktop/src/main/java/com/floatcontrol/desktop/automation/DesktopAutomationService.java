@@ -51,10 +51,19 @@ public final class DesktopAutomationService {
     private ScheduledFuture<?> expirationFuture;
 
     private boolean running;
+    private boolean paused;
     private int activeMode;
     private boolean executingStep;
     private long sessionId;
     private SessionState sessionState = SessionState.idle(SessionDuration.unlimited());
+    private long sessionElapsedOffsetMs;
+    private long resumedDeadlineElapsedMs;
+    private int pausedMode;
+    private long pausedAccumulatedElapsedMs;
+    private boolean pausedUnlimitedSession = true;
+    private long pausedRemainingSessionMs;
+    private float pausedSpeedPx = 360f;
+    private float pausedRandomness = 0.35f;
     private long lastTickElapsedMs;
     private long nextActionDeadlineElapsedMs;
     private boolean multiMonitorEnabled = true;
@@ -99,12 +108,30 @@ public final class DesktopAutomationService {
         return running;
     }
 
+    public synchronized boolean isPaused() {
+        return paused && !running;
+    }
+
     public synchronized AutomationTimerCalculator.StatusSnapshot getStatusSnapshot() {
-        if (running && sessionTimerLogic.isDeadlineReached(sessionState)) {
+        if (running && isCurrentDeadlineReached()) {
             expireSessionInternal(sessionState.sessionId);
+        }
+        if (isPaused()) {
+            return new AutomationTimerCalculator.StatusSnapshot(
+                    false,
+                    true,
+                    pausedMode,
+                    false,
+                    pausedAccumulatedElapsedMs,
+                    0L,
+                    pausedUnlimitedSession,
+                    pausedRemainingSessionMs,
+                    SessionState.Status.RUNNING
+            );
         }
         if (!running) {
             return new AutomationTimerCalculator.StatusSnapshot(
+                    false,
                     false,
                     0,
                     false,
@@ -116,16 +143,17 @@ public final class DesktopAutomationService {
             );
         }
         long now = timeSource.elapsedRealtimeMs();
-        long elapsed = sessionTimerLogic.getElapsedMs(sessionState);
+        long elapsed = sessionElapsedOffsetMs + sessionTimerLogic.getElapsedMs(sessionState);
         long remaining = AutomationTimerCalculator.computeRemainingMs(
                 true,
                 executingStep,
                 nextActionDeadlineElapsedMs,
                 now
         );
-        long sessionRemaining = sessionTimerLogic.getRemainingMs(sessionState);
+        long sessionRemaining = getCurrentRemainingMs();
         return new AutomationTimerCalculator.StatusSnapshot(
                 true,
+                false,
                 activeMode,
                 executingStep,
                 elapsed,
@@ -183,6 +211,9 @@ public final class DesktopAutomationService {
         this.multiMonitorEnabled = multiMonitor;
         this.marginPx = marginPx;
         this.lowDistractionMode = lowDistraction;
+        this.pausedSpeedPx = speedPxPerSec;
+        this.pausedRandomness = randomnessIntensity;
+        clearPausedState();
 
         MovementBounds bounds = boundsProvider.resolveBounds(multiMonitor, marginPx);
         if (useCustomStart) {
@@ -227,6 +258,7 @@ public final class DesktopAutomationService {
         stopInternal("Restarting", false, false);
 
         this.lowDistractionMode = lowDistraction;
+        clearPausedState();
         SessionDuration safeDuration = sessionDuration == null ? SessionDuration.unlimited() : sessionDuration;
         sessionState = sessionTimerLogic.startSession(safeDuration);
         long now = sessionState.startElapsedMs;
@@ -273,10 +305,97 @@ public final class DesktopAutomationService {
     }
 
     public synchronized void stop(String reason) {
-        if (!running && activeFuture == null && expirationFuture == null) {
+        if (!running && !paused && activeFuture == null && expirationFuture == null) {
             return;
         }
+        clearPausedState();
         stopInternal(reason == null || reason.isEmpty() ? "Stopped" : reason, true, false);
+    }
+
+    public synchronized boolean pause(String reason) {
+        if (!running) {
+            return false;
+        }
+        AutomationTimerCalculator.StatusSnapshot snap = getStatusSnapshot();
+        pausedMode = snap.activeMode;
+        pausedAccumulatedElapsedMs = snap.elapsedMs;
+        pausedUnlimitedSession = snap.unlimitedSession;
+        pausedRemainingSessionMs = snap.sessionRemainingMs;
+        float resumeX = bounceEngine.getX();
+        float resumeY = bounceEngine.getY();
+
+        stopInternal(reason == null || reason.isEmpty() ? "Paused" : reason, false, false);
+        paused = true;
+        // Preserve bounce start point if resuming Random Bounce
+        pausedStartX = resumeX;
+        pausedStartY = resumeY;
+        notifyListeners(reason == null || reason.isEmpty() ? "Paused" : reason);
+        return true;
+    }
+
+    private float pausedStartX = 200f;
+    private float pausedStartY = 200f;
+
+    public synchronized boolean resume() {
+        if (!isPaused()) {
+            return false;
+        }
+        int modeToResume = pausedMode;
+        long elapsedOffset = pausedAccumulatedElapsedMs;
+        boolean unlimited = pausedUnlimitedSession;
+        long remaining = pausedRemainingSessionMs;
+        float sx = pausedStartX;
+        float sy = pausedStartY;
+        clearPausedState();
+
+        sessionElapsedOffsetMs = elapsedOffset;
+        resumedDeadlineElapsedMs = (!unlimited && remaining > 0L)
+                ? (timeSource.elapsedRealtimeMs() + remaining)
+                : 0L;
+        SessionDuration seed = unlimited
+                ? SessionDuration.unlimited()
+                : SessionDuration.ofPreset(SessionDuration.Preset.MINUTES_15);
+        sessionState = sessionTimerLogic.startSession(seed);
+        long now = sessionState.startElapsedMs;
+        sessionId++;
+        final long activeSessionId = sessionId;
+        final long activeTimerSessionId = sessionState.sessionId;
+        running = true;
+        activeMode = modeToResume;
+        executingStep = false;
+        ensureExecutor();
+
+        if (!unlimited && remaining > 0L) {
+            expirationFuture = executor.schedule(
+                    () -> expireSessionInternal(activeTimerSessionId),
+                    remaining,
+                    TimeUnit.MILLISECONDS
+            );
+        }
+
+        if (modeToResume == FloatControlConfig.MODE_KEEP_AWAKE) {
+            nextActionDeadlineElapsedMs = now + KEEP_AWAKE_INTERVAL_MS;
+            activeFuture = executor.scheduleAtFixedRate(
+                    () -> runKeepAwakeTick(activeSessionId),
+                    KEEP_AWAKE_INTERVAL_MS,
+                    KEEP_AWAKE_INTERVAL_MS,
+                    TimeUnit.MILLISECONDS
+            );
+        } else {
+            MovementBounds bounds = boundsProvider.resolveBounds(multiMonitorEnabled, marginPx);
+            bounceEngine.startWithState(bounds, sx, sy, 1f, 0.85f, pausedSpeedPx, pausedRandomness);
+            lastTickElapsedMs = now;
+            long tickPeriod = lowDistractionMode ? BOUNCE_TICK_LOW_DISTRACTION_MS : BOUNCE_TICK_NORMAL_MS;
+            nextActionDeadlineElapsedMs = now + tickPeriod;
+            activeFuture = executor.scheduleAtFixedRate(
+                    () -> runBounceTick(activeSessionId, tickPeriod),
+                    0L,
+                    tickPeriod,
+                    TimeUnit.MILLISECONDS
+            );
+        }
+        notifyListeners("Automation resumed");
+        return true;
     }
 
     /**
@@ -284,10 +403,12 @@ public final class DesktopAutomationService {
      * cancels any session timer, and prevents automatic restart without requiring PIN authentication.
      */
     public synchronized void emergencyStop(String reason) {
+        clearPausedState();
         stopInternal(reason == null || reason.isEmpty() ? "Emergency stop" : reason, true, false);
     }
 
     public synchronized void shutdown() {
+        clearPausedState();
         stopInternal("Shutdown", false, false);
     }
 
@@ -298,7 +419,7 @@ public final class DesktopAutomationService {
             if (!running || expectedSessionId != sessionId || activeMode != FloatControlConfig.MODE_RANDOM_BOUNCE) {
                 return;
             }
-            if (sessionTimerLogic.isDeadlineReached(sessionState)) {
+            if (isCurrentDeadlineReached()) {
                 expireSessionInternal(sessionState.sessionId);
                 return;
             }
@@ -326,7 +447,7 @@ public final class DesktopAutomationService {
             if (!running || expectedSessionId != sessionId || activeMode != FloatControlConfig.MODE_KEEP_AWAKE) {
                 return;
             }
-            if (sessionTimerLogic.isDeadlineReached(sessionState)) {
+            if (isCurrentDeadlineReached()) {
                 expireSessionInternal(sessionState.sessionId);
                 return;
             }
@@ -349,6 +470,35 @@ public final class DesktopAutomationService {
                 nextActionDeadlineElapsedMs = timeSource.elapsedRealtimeMs() + KEEP_AWAKE_INTERVAL_MS;
             }
         }
+    }
+
+    private void clearPausedState() {
+        paused = false;
+        pausedMode = 0;
+        pausedAccumulatedElapsedMs = 0L;
+        pausedRemainingSessionMs = 0L;
+        sessionElapsedOffsetMs = 0L;
+        resumedDeadlineElapsedMs = 0L;
+    }
+
+    private boolean isCurrentDeadlineReached() {
+        if (sessionState.isUnlimited()) {
+            return false;
+        }
+        if (resumedDeadlineElapsedMs > 0L) {
+            return timeSource.elapsedRealtimeMs() >= resumedDeadlineElapsedMs;
+        }
+        return sessionTimerLogic.isDeadlineReached(sessionState);
+    }
+
+    private long getCurrentRemainingMs() {
+        if (sessionState.isUnlimited()) {
+            return 0L;
+        }
+        if (resumedDeadlineElapsedMs > 0L) {
+            return Math.max(0L, resumedDeadlineElapsedMs - timeSource.elapsedRealtimeMs());
+        }
+        return sessionTimerLogic.getRemainingMs(sessionState);
     }
 
     private void scheduleExpirationIfTimed(SessionDuration duration, long activeTimerSessionId) {

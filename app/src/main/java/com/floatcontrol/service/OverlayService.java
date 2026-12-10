@@ -13,56 +13,86 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 import com.floatcontrol.MainActivity;
 import com.floatcontrol.R;
 import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.automation.RandomBounceController;
-import com.floatcontrol.overlay.FloatingController;
+import com.floatcontrol.gamer.GamerFloatingController;
+import com.floatcontrol.modes.ModeManager;
+import com.floatcontrol.modes.MouseModeController;
+import com.floatcontrol.mouse.MouseCursorOverlay;
+import com.floatcontrol.mouse.MouseFloatingController;
 import com.floatcontrol.overlay.OverlayWindowManager;
 import com.floatcontrol.overlay.TargetMarker;
+import com.floatcontrol.shared.modes.ActiveMode;
+import com.floatcontrol.shared.modes.MouseFloatingConfig;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.storage.PreferenceManager;
 import com.floatcontrol.utils.DeviceUtils;
 import com.floatcontrol.utils.PermissionHelper;
 
 /**
- * Foreground service hosting the floating controller pill, target markers,
- * live 1-second timer UI refresh, and Emergency Stop notification/overlay controls.
+ * Foreground service hosting strictly one active floating panel at a time:
+ * either {@link GamerFloatingController} (+ MOVE/JUMP markers) OR {@link MouseFloatingController}
+ * (+ non-blocking {@link MouseCursorOverlay}), coordinated by {@link ModeManager}.
  */
 public class OverlayService extends Service implements
-        FloatingController.Callback,
+        GamerFloatingController.Callback,
+        MouseFloatingController.Callback,
         GameAccessibilityService.AutomationObserver {
 
     public static final String ACTION_START_OVERLAY = "com.floatcontrol.action.START_OVERLAY";
+    public static final String ACTION_START_GAMER_OVERLAY = "com.floatcontrol.action.START_GAMER_OVERLAY";
+    public static final String ACTION_START_MOUSE_OVERLAY = "com.floatcontrol.action.START_MOUSE_OVERLAY";
     public static final String ACTION_STOP_OVERLAY = "com.floatcontrol.action.STOP_OVERLAY";
     public static final String ACTION_EMERGENCY_STOP = "com.floatcontrol.action.EMERGENCY_STOP";
+
+    public static final String EXTRA_PANEL_MODE = "extra_panel_mode";
+    public static final String PANEL_GAMER = "gamer";
+    public static final String PANEL_MOUSE = "mouse";
+
+    public static final String ACTION_MOUSE_STATE_CHANGED = "com.floatcontrol.action.MOUSE_STATE_CHANGED";
+    public static final String EXTRA_MOUSE_ACTIVE = "extra_mouse_active";
+    public static final String EXTRA_MOUSE_X = "extra_mouse_x";
+    public static final String EXTRA_MOUSE_Y = "extra_mouse_y";
+    public static final String EXTRA_MOUSE_ACTION = "extra_mouse_action";
 
     private static final String CHANNEL_ID = "floatcontrol_overlay_channel";
     private static final int NOTIFICATION_ID = 1001;
     private static final int COMPLETION_NOTIFICATION_ID = 1002;
     private static final long TIMER_TICK_MS = 1000L;
 
+    private static volatile OverlayService activeService;
+
     private Handler mainHandler;
     private PreferenceManager preferenceManager;
     private OverlayWindowManager overlayWindowManager;
-    private FloatingController floatingController;
 
+    private GamerFloatingController gamerFloatingController;
     private TargetMarker moveMarker;
     private TargetMarker jumpMarker;
-    private boolean targetSetupActive;
-    private boolean shutdownInProgress;
-    private int currentMode = PreferenceManager.MODE_GAMER_AVATAR;
+    private boolean moveMarkerActive;
+    private boolean jumpMarkerActive;
+    private int currentGamerMode = PreferenceManager.MODE_GAMER_AVATAR;
 
-    private final Runnable timerRefreshRunnable = new Runnable() {
+    private MouseModeController mouseController;
+    private MouseFloatingController mouseFloatingController;
+    private MouseCursorOverlay mouseCursorOverlay;
+
+    private ActiveMode hostedPanelMode = ActiveMode.ACTIVE_NONE;
+    private boolean shutdownInProgress;
+
+    private final Runnable gamerTimerRunnable = new Runnable() {
         @Override
         public void run() {
-            if (floatingController == null || mainHandler == null) {
+            if (gamerFloatingController == null || mainHandler == null) {
                 return;
             }
             AutomationTimer.StatusSnapshot snapshot = GameAccessibilityService.getGlobalStatusSnapshot();
-            floatingController.updateTimers(snapshot);
+            gamerFloatingController.updateTimers(snapshot);
             if (snapshot.running) {
                 long delay = Math.max(150L, TIMER_TICK_MS - (snapshot.elapsedMs % TIMER_TICK_MS));
                 mainHandler.postDelayed(this, delay);
@@ -70,12 +100,87 @@ public class OverlayService extends Service implements
         }
     };
 
+    private final Runnable mouseTimerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (mouseController == null || !mouseController.isActive() || mainHandler == null) {
+                return;
+            }
+            if (mouseController.isTimedExpired(SystemClock.elapsedRealtime())) {
+                showSessionExpiredNotification("Mouse session completed — timer expired.");
+                stopMouseModeOnly("Mouse session expired");
+                shutdownOverlay();
+                return;
+            }
+            mainHandler.postDelayed(this, TIMER_TICK_MS);
+        }
+    };
+
+    public static OverlayService getInstance() {
+        return activeService;
+    }
+
+    public static MouseModeController getActiveMouseController() {
+        OverlayService s = activeService;
+        return s != null ? s.mouseController : null;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        activeService = this;
         mainHandler = new Handler(Looper.getMainLooper());
         preferenceManager = new PreferenceManager(this);
         overlayWindowManager = new OverlayWindowManager(this);
+        mouseController = new MouseModeController(
+                new MouseModeController.GestureBridge() {
+                    @Override
+                    public boolean dispatchLeftClick(float x, float y) {
+                        GameAccessibilityService svc = GameAccessibilityService.getInstance();
+                        return svc != null && svc.dispatchMouseLeftClick(x, y);
+                    }
+
+                    @Override
+                    public boolean dispatchDoubleClick(float x, float y) {
+                        GameAccessibilityService svc = GameAccessibilityService.getInstance();
+                        return svc != null && svc.dispatchMouseDoubleClick(x, y);
+                    }
+
+                    @Override
+                    public boolean dispatchRightClick(float x, float y) {
+                        GameAccessibilityService svc = GameAccessibilityService.getInstance();
+                        return svc != null && svc.dispatchMouseRightClick(x, y);
+                    }
+
+                    @Override
+                    public boolean dispatchScroll(float x, float y, float deltaY) {
+                        GameAccessibilityService svc = GameAccessibilityService.getInstance();
+                        return svc != null && svc.dispatchMouseScroll(x, y, deltaY);
+                    }
+                },
+                (active, cx, cy, action) -> {
+                    if (mainHandler != null) {
+                        mainHandler.post(() -> syncMouseUi(active, cx, cy, action));
+                    }
+                }
+        );
+
+        ModeManager.getInstance().setOverlayControlListener(new ModeManager.OverlayControlListener() {
+            @Override
+            public void onStopGamerOverlay(String reason) {
+                if (mainHandler != null) {
+                    mainHandler.post(() -> stopGamerModeOnly(reason));
+                }
+            }
+
+            @Override
+            public void onStopMouseOverlay(String reason) {
+                if (mainHandler != null) {
+                    mainHandler.post(() -> stopMouseModeOnly(reason));
+                }
+            }
+        });
+
         createNotificationChannel();
     }
 
@@ -84,7 +189,7 @@ public class OverlayService extends Service implements
         String action = intent != null ? intent.getAction() : ACTION_START_OVERLAY;
 
         if (!isValidAction(action)) {
-            if (floatingController == null) {
+            if (gamerFloatingController == null && mouseFloatingController == null) {
                 stopSelf();
             }
             return START_NOT_STICKY;
@@ -97,7 +202,7 @@ public class OverlayService extends Service implements
 
         if (ACTION_EMERGENCY_STOP.equals(action)) {
             performEmergencyStop();
-            if (floatingController == null) {
+            if (gamerFloatingController == null && mouseFloatingController == null) {
                 stopSelf();
             }
             return START_NOT_STICKY;
@@ -109,26 +214,75 @@ public class OverlayService extends Service implements
         }
         shutdownInProgress = false;
 
-        int newMode = preferenceManager.getSelectedMode();
-        if (newMode != currentMode && isAutomationRunning()) {
-            GameAccessibilityService.triggerEmergencyStop(this, "Mode changed");
+        boolean wantsMouse = ACTION_START_MOUSE_OVERLAY.equals(action)
+                || (intent != null && PANEL_MOUSE.equals(intent.getStringExtra(EXTRA_PANEL_MODE)));
+
+        if (wantsMouse) {
+            launchMouseFloatingPanel();
+        } else {
+            launchGamerFloatingPanel();
         }
-        currentMode = newMode;
-        boolean isRunning = isAutomationRunning();
-        startForegroundCompat(buildNotification(currentMode, isRunning));
-
-        ensureFloatingControllerAttached();
-        attachAccessibilityObserver();
-        refreshStateUi(isRunning);
-
         return START_NOT_STICKY;
+    }
+
+    private void launchGamerFloatingPanel() {
+        stopMouseModeOnly("Switched to Gamer Mode");
+        ModeManager.getInstance().activateGamerMode("Gamer Floating Panel opened");
+        hostedPanelMode = ActiveMode.ACTIVE_GAMER;
+
+        int newMode = preferenceManager.getSelectedMode();
+        if (newMode != currentGamerMode && isAutomationRunning()) {
+            GameAccessibilityService.triggerEmergencyStop(this, "Gamer sub-mode changed");
+        }
+        currentGamerMode = newMode;
+
+        boolean running = isAutomationRunning();
+        startForegroundCompat(buildNotification(ActiveMode.ACTIVE_GAMER, running));
+        ensureGamerFloatingControllerAttached();
+        attachAccessibilityObserver();
+        refreshGamerUi(running);
+    }
+
+    private void launchMouseFloatingPanel() {
+        stopGamerModeOnly("Switched to Mouse Floating Mode");
+        ModeManager.getInstance().activateMouseMode("Mouse Floating Panel opened");
+        hostedPanelMode = ActiveMode.ACTIVE_MOUSE;
+
+        startForegroundCompat(buildNotification(ActiveMode.ACTIVE_MOUSE, true));
+        attachAccessibilityObserver();
+
+        Point screen = DeviceUtils.getScreenSize(this);
+        mouseController.configureDisplay(screen.x, screen.y);
+        float initX = preferenceManager.getMouseCursorX(screen.x * 0.5f);
+        float initY = preferenceManager.getMouseCursorY(screen.y * 0.5f);
+        SessionDuration mouseDuration = preferenceManager.getMouseSessionDuration();
+        mouseController.start(
+                initX,
+                initY,
+                preferenceManager.getMouseCursorSpeedStepPx(),
+                preferenceManager.isMousePanelMinimized(),
+                mouseDuration,
+                SystemClock.elapsedRealtime()
+        );
+
+        ensureMouseOverlaysAttached(mouseController.getCursorX(), mouseController.getCursorY());
+        if (!mouseDuration.isUnlimited() && mainHandler != null) {
+            mainHandler.removeCallbacks(mouseTimerRunnable);
+            mainHandler.postDelayed(mouseTimerRunnable, TIMER_TICK_MS);
+        }
+        syncMouseUi(
+                mouseController.isActive(),
+                mouseController.getCursorX(),
+                mouseController.getCursorY(),
+                mouseController.getLastAction()
+        );
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (floatingController != null) {
-            floatingController.reclampToScreen();
+        if (gamerFloatingController != null) {
+            gamerFloatingController.reclampToScreen();
         }
         if (moveMarker != null) {
             moveMarker.reclampToScreen();
@@ -136,9 +290,18 @@ public class OverlayService extends Service implements
         if (jumpMarker != null) {
             jumpMarker.reclampToScreen();
         }
+        if (mouseFloatingController != null) {
+            mouseFloatingController.reclampToScreen();
+        }
+        Point screen = DeviceUtils.getScreenSize(this);
+        if (mouseController != null) {
+            mouseController.configureDisplay(screen.x, screen.y);
+            if (mouseCursorOverlay != null) {
+                mouseCursorOverlay.updatePosition(mouseController.getCursorX(), mouseController.getCursorY());
+            }
+        }
         GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
         if (accessibilityService != null) {
-            Point screen = DeviceUtils.getScreenSize(this);
             accessibilityService.updateDisplayBounds(screen.x, screen.y);
         }
     }
@@ -151,41 +314,52 @@ public class OverlayService extends Service implements
     @Override
     public void onDestroy() {
         cleanupAll();
+        if (activeService == this) {
+            activeService = null;
+        }
         super.onDestroy();
     }
 
+    // ---- GamerFloatingController.Callback ----
+
     @Override
-    public void onToggleStartStop() {
+    public void onToggleStartPause() {
         if (!PermissionHelper.hasOverlayPermission(this)) {
             shutdownOverlay();
             return;
         }
-
         GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
         if (accessibilityService == null || !GameAccessibilityService.isConnected()) {
             Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
-            refreshStateUi(false);
+            refreshGamerUi(false);
             return;
         }
-
         accessibilityService.setAutomationObserver(this);
 
         if (accessibilityService.isAutomationRunning()) {
-            accessibilityService.stopAutomation("Stopped by user");
-            refreshStateUi(false);
+            accessibilityService.pauseAutomation("Paused from floating panel");
+            refreshGamerUi(false);
             return;
         }
 
-        if (targetSetupActive) {
+        if (accessibilityService.isAutomationPaused()) {
+            ModeManager.getInstance().activateGamerMode("Resumed from floating panel");
+            boolean resumed = accessibilityService.resumeAutomation();
+            refreshGamerUi(resumed);
+            return;
+        }
+
+        if (moveMarkerActive || jumpMarkerActive) {
             saveAndHideTargetMarkers();
         }
 
-        currentMode = preferenceManager.getSelectedMode();
+        ModeManager.getInstance().activateGamerMode("Gamer automation started");
+        currentGamerMode = preferenceManager.getSelectedMode();
         SessionDuration sessionDuration = preferenceManager.getSessionDuration();
         boolean started;
-        if (currentMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            started = accessibilityService.startKeepAwakeAutomation(floatingController, sessionDuration);
-        } else if (currentMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+        if (currentGamerMode == PreferenceManager.MODE_KEEP_AWAKE) {
+            started = accessibilityService.startKeepAwakeAutomation(gamerFloatingController, sessionDuration);
+        } else if (currentGamerMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
             Point screen = DeviceUtils.getScreenSize(this);
             started = accessibilityService.startRandomBounceAutomation(
                     screen.x,
@@ -198,28 +372,23 @@ public class OverlayService extends Service implements
             );
         } else {
             Point screen = DeviceUtils.getScreenSize(this);
-            float defaultMoveX = screen.x * 0.25f;
-            float defaultMoveY = screen.y * 0.72f;
-            float defaultJumpX = screen.x * 0.78f;
-            float defaultJumpY = screen.y * 0.72f;
-
             float moveX = DeviceUtils.clamp(
-                    preferenceManager.getMoveX(defaultMoveX),
+                    preferenceManager.getMoveX(screen.x * 0.25f),
                     0f,
                     Math.max(0f, screen.x - 1f)
             );
             float moveY = DeviceUtils.clamp(
-                    preferenceManager.getMoveY(defaultMoveY),
+                    preferenceManager.getMoveY(screen.y * 0.72f),
                     0f,
                     Math.max(0f, screen.y - 1f)
             );
             float jumpX = DeviceUtils.clamp(
-                    preferenceManager.getJumpX(defaultJumpX),
+                    preferenceManager.getJumpX(screen.x * 0.78f),
                     0f,
                     Math.max(0f, screen.x - 1f)
             );
             float jumpY = DeviceUtils.clamp(
-                    preferenceManager.getJumpY(defaultJumpY),
+                    preferenceManager.getJumpY(screen.y * 0.72f),
                     0f,
                     Math.max(0f, screen.y - 1f)
             );
@@ -233,36 +402,42 @@ public class OverlayService extends Service implements
                     sessionDuration
             );
         }
-
-        refreshStateUi(started);
+        refreshGamerUi(started);
     }
 
     @Override
-    public void onToggleTargetSetup() {
-        currentMode = preferenceManager.getSelectedMode();
-        boolean quiet = preferenceManager.isLowDistractionMode();
-        if (currentMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            if (!quiet) {
-                Toast.makeText(this, R.string.toast_mode2_no_targets, Toast.LENGTH_SHORT).show();
-            }
-            return;
+    public void onStopGamer() {
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            accessibilityService.stopAutomation("Stopped by user");
         }
-        if (currentMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
-            if (!quiet) {
-                Toast.makeText(this, R.string.toast_mode3_no_targets, Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
+        refreshGamerUi(false);
+    }
 
-        if (targetSetupActive) {
-            saveAndHideTargetMarkers();
-            if (!quiet) {
-                Toast.makeText(this, R.string.toast_targets_saved, Toast.LENGTH_SHORT).show();
-            }
-        } else {
-            showTargetMarkers();
+    @Override
+    public void onToggleMoveTarget() {
+        if (!canEditTargetsNow()) {
+            return;
         }
-        refreshStateUi(isAutomationRunning());
+        if (moveMarkerActive) {
+            saveMoveMarker();
+        } else {
+            showMoveMarker();
+        }
+        refreshGamerUi(isAutomationRunning());
+    }
+
+    @Override
+    public void onToggleJumpTarget() {
+        if (!canEditTargetsNow()) {
+            return;
+        }
+        if (jumpMarkerActive) {
+            saveJumpMarker();
+        } else {
+            showJumpMarker();
+        }
+        refreshGamerUi(isAutomationRunning());
     }
 
     @Override
@@ -270,18 +445,15 @@ public class OverlayService extends Service implements
         if (isAutomationRunning()) {
             GameAccessibilityService.triggerEmergencyStop(this, "Mode switched");
         }
-        if (targetSetupActive) {
-            hideTargetMarkersOnly();
-            targetSetupActive = false;
-        }
+        hideTargetMarkersOnly();
         int active = preferenceManager.getSelectedMode();
         int nextMode = (active == PreferenceManager.MODE_RANDOM_BOUNCE)
                 ? preferenceManager.getLastNonBounceMode()
                 : PreferenceManager.MODE_RANDOM_BOUNCE;
         preferenceManager.setSelectedMode(nextMode);
-        refreshStateUi(isAutomationRunning());
-        if (floatingController != null) {
-            floatingController.reclampToScreen();
+        refreshGamerUi(isAutomationRunning());
+        if (gamerFloatingController != null) {
+            gamerFloatingController.reclampToScreen();
         }
     }
 
@@ -293,7 +465,7 @@ public class OverlayService extends Service implements
         if (accessibilityService != null) {
             accessibilityService.updateBounceParameters(updated, preferenceManager.getBounceRandomness());
         }
-        refreshStateUi(isAutomationRunning());
+        refreshGamerUi(isAutomationRunning());
     }
 
     @Override
@@ -306,7 +478,7 @@ public class OverlayService extends Service implements
         if (accessibilityService != null) {
             accessibilityService.updateBounceParameters(preferenceManager.getBounceSpeedPx(), updated);
         }
-        refreshStateUi(isAutomationRunning());
+        refreshGamerUi(isAutomationRunning());
     }
 
     @Override
@@ -319,6 +491,106 @@ public class OverlayService extends Service implements
         shutdownOverlay();
     }
 
+    // ---- MouseFloatingController.Callback ----
+
+    @Override
+    public void onCursorMoveDelta(float dx, float dy) {
+        if (mouseController != null) {
+            mouseController.moveCursorBy(dx, dy);
+            Point screen = DeviceUtils.getScreenSize(this);
+            preferenceManager.saveMouseCursorPosition(
+                    mouseController.getCursorX(),
+                    mouseController.getCursorY(),
+                    Math.max(1f, screen.x),
+                    Math.max(1f, screen.y)
+            );
+        }
+    }
+
+    @Override
+    public void onLeftClick() {
+        if (mouseController != null) {
+            if (!GameAccessibilityService.isConnected()) {
+                Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mouseController.leftClick();
+        }
+    }
+
+    @Override
+    public void onDoubleClick() {
+        if (mouseController != null) {
+            if (!GameAccessibilityService.isConnected()) {
+                Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mouseController.doubleClick();
+        }
+    }
+
+    @Override
+    public void onRightClick() {
+        if (mouseController != null) {
+            if (!GameAccessibilityService.isConnected()) {
+                Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mouseController.rightClick();
+        }
+    }
+
+    @Override
+    public void onScrollUp() {
+        if (mouseController != null) {
+            if (!GameAccessibilityService.isConnected()) {
+                Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mouseController.scrollUp();
+        }
+    }
+
+    @Override
+    public void onScrollDown() {
+        if (mouseController != null) {
+            if (!GameAccessibilityService.isConnected()) {
+                Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mouseController.scrollDown();
+        }
+    }
+
+    @Override
+    public void onSpeedDelta(int deltaStepPx) {
+        if (mouseController != null) {
+            int next = MouseFloatingConfig.clampCursorStep(
+                    preferenceManager.getMouseCursorSpeedStepPx() + deltaStepPx
+            );
+            preferenceManager.setMouseCursorSpeedStepPx(next);
+            mouseController.setCursorSpeedStepPx(next);
+        }
+    }
+
+    @Override
+    public void onToggleMinimized() {
+        if (mouseController != null) {
+            boolean next = !mouseController.isMinimized();
+            preferenceManager.setMousePanelMinimized(next);
+            mouseController.setMinimized(next);
+        }
+    }
+
+    @Override
+    public void onStopMouseRequested() {
+        stopMouseModeOnly("Stopped floating mouse");
+        ModeManager.getInstance().deactivateMouse("Stopped floating mouse");
+        shutdownOverlay();
+    }
+
+    // ---- GameAccessibilityService.AutomationObserver ----
+
     @Override
     public void onAutomationStateChanged(final boolean running, final int activeMode, final String reason) {
         if (mainHandler == null) {
@@ -328,10 +600,12 @@ public class OverlayService extends Service implements
             if (shutdownInProgress) {
                 return;
             }
-            if (!running && floatingController != null) {
-                floatingController.setKeepScreenOn(false);
+            if (!running && gamerFloatingController != null) {
+                gamerFloatingController.setKeepScreenOn(false);
             }
-            refreshStateUi(running);
+            if (hostedPanelMode == ActiveMode.ACTIVE_GAMER) {
+                refreshGamerUi(running);
+            }
         });
     }
 
@@ -355,40 +629,85 @@ public class OverlayService extends Service implements
             return;
         }
         mainHandler.post(() -> {
-            if (floatingController != null) {
-                floatingController.setKeepScreenOn(false);
+            if (gamerFloatingController != null) {
+                gamerFloatingController.setKeepScreenOn(false);
             }
-            refreshStateUi(false);
+            if (hostedPanelMode == ActiveMode.ACTIVE_GAMER) {
+                refreshGamerUi(false);
+            }
             Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
         });
     }
 
     private void performEmergencyStop() {
-        stopTimerLoop();
+        stopGamerTimerLoop();
+        stopMouseTimerLoop();
         GameAccessibilityService.triggerEmergencyStop(this, "Emergency stop");
-        if (floatingController != null) {
-            floatingController.setKeepScreenOn(false);
+        stopMouseModeOnly("Emergency stop");
+        if (gamerFloatingController != null) {
+            gamerFloatingController.setKeepScreenOn(false);
+            refreshGamerUi(false);
         }
-        refreshStateUi(false);
+        ModeManager.getInstance().deactivateGamer("Emergency stop");
+        ModeManager.getInstance().deactivateMouse("Emergency stop");
+    }
+
+    private boolean canEditTargetsNow() {
+        currentGamerMode = preferenceManager.getSelectedMode();
+        boolean quiet = preferenceManager.isLowDistractionMode();
+        if (currentGamerMode == PreferenceManager.MODE_KEEP_AWAKE) {
+            if (!quiet) {
+                Toast.makeText(this, R.string.toast_mode2_no_targets, Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        if (currentGamerMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+            if (!quiet) {
+                Toast.makeText(this, R.string.toast_mode3_no_targets, Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        return true;
     }
 
     private static boolean isValidAction(String action) {
         return action == null
                 || ACTION_START_OVERLAY.equals(action)
+                || ACTION_START_GAMER_OVERLAY.equals(action)
+                || ACTION_START_MOUSE_OVERLAY.equals(action)
                 || ACTION_STOP_OVERLAY.equals(action)
                 || ACTION_EMERGENCY_STOP.equals(action);
     }
 
-    private void ensureFloatingControllerAttached() {
-        if (floatingController == null) {
-            floatingController = new FloatingController(
+    private void ensureGamerFloatingControllerAttached() {
+        if (gamerFloatingController == null) {
+            gamerFloatingController = new GamerFloatingController(
                     this,
                     overlayWindowManager,
                     preferenceManager,
                     this
             );
         }
-        if (!floatingController.show()) {
+        if (!gamerFloatingController.show()) {
+            stopSelf();
+        }
+    }
+
+    private void ensureMouseOverlaysAttached(float cursorX, float cursorY) {
+        if (mouseCursorOverlay == null) {
+            mouseCursorOverlay = new MouseCursorOverlay(this, overlayWindowManager, cursorX, cursorY);
+        }
+        mouseCursorOverlay.show(cursorX, cursorY);
+
+        if (mouseFloatingController == null) {
+            mouseFloatingController = new MouseFloatingController(
+                    this,
+                    overlayWindowManager,
+                    preferenceManager,
+                    this
+            );
+        }
+        if (!mouseFloatingController.show()) {
             stopSelf();
         }
     }
@@ -405,8 +724,12 @@ public class OverlayService extends Service implements
         return service != null && service.isAutomationRunning();
     }
 
-    private void showTargetMarkers() {
-        hideTargetMarkersOnly();
+    private boolean isAutomationPaused() {
+        GameAccessibilityService service = GameAccessibilityService.getInstance();
+        return service != null && service.isAutomationPaused();
+    }
+
+    private void showMoveMarker() {
         Point screen = DeviceUtils.getScreenSize(this);
         float moveX = DeviceUtils.clamp(
                 preferenceManager.getMoveX(screen.x * 0.25f),
@@ -418,6 +741,36 @@ public class OverlayService extends Service implements
                 0f,
                 Math.max(0f, screen.y - 1f)
         );
+        if (moveMarker != null) {
+            moveMarker.hide();
+        }
+        moveMarker = new TargetMarker(this, overlayWindowManager, TargetMarker.Type.MOVE, moveX, moveY);
+        moveMarkerActive = moveMarker.show();
+    }
+
+    private void saveMoveMarker() {
+        if (moveMarker != null) {
+            Point screen = DeviceUtils.getScreenSize(this);
+            float mx = moveMarker.getCenterScreenX();
+            float my = moveMarker.getCenterScreenY();
+            float jx = jumpMarker != null
+                    ? jumpMarker.getCenterScreenX()
+                    : preferenceManager.getJumpX(screen.x * 0.78f);
+            float jy = jumpMarker != null
+                    ? jumpMarker.getCenterScreenY()
+                    : preferenceManager.getJumpY(screen.y * 0.72f);
+            preferenceManager.saveTargets(mx, my, jx, jy, Math.max(1f, screen.x), Math.max(1f, screen.y));
+            moveMarker.hide();
+            moveMarker = null;
+        }
+        moveMarkerActive = false;
+        if (!preferenceManager.isLowDistractionMode()) {
+            Toast.makeText(this, R.string.toast_targets_saved, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showJumpMarker() {
+        Point screen = DeviceUtils.getScreenSize(this);
         float jumpX = DeviceUtils.clamp(
                 preferenceManager.getJumpX(screen.x * 0.78f),
                 0f,
@@ -428,32 +781,41 @@ public class OverlayService extends Service implements
                 0f,
                 Math.max(0f, screen.y - 1f)
         );
-
-        moveMarker = new TargetMarker(this, overlayWindowManager, TargetMarker.Type.MOVE, moveX, moveY);
+        if (jumpMarker != null) {
+            jumpMarker.hide();
+        }
         jumpMarker = new TargetMarker(this, overlayWindowManager, TargetMarker.Type.JUMP, jumpX, jumpY);
+        jumpMarkerActive = jumpMarker.show();
+    }
 
-        boolean moveShown = moveMarker.show();
-        boolean jumpShown = jumpMarker.show();
-        targetSetupActive = moveShown && jumpShown;
-        if (!targetSetupActive) {
-            hideTargetMarkersOnly();
+    private void saveJumpMarker() {
+        if (jumpMarker != null) {
+            Point screen = DeviceUtils.getScreenSize(this);
+            float mx = moveMarker != null
+                    ? moveMarker.getCenterScreenX()
+                    : preferenceManager.getMoveX(screen.x * 0.25f);
+            float my = moveMarker != null
+                    ? moveMarker.getCenterScreenY()
+                    : preferenceManager.getMoveY(screen.y * 0.72f);
+            float jx = jumpMarker.getCenterScreenX();
+            float jy = jumpMarker.getCenterScreenY();
+            preferenceManager.saveTargets(mx, my, jx, jy, Math.max(1f, screen.x), Math.max(1f, screen.y));
+            jumpMarker.hide();
+            jumpMarker = null;
+        }
+        jumpMarkerActive = false;
+        if (!preferenceManager.isLowDistractionMode()) {
+            Toast.makeText(this, R.string.toast_targets_saved, Toast.LENGTH_SHORT).show();
         }
     }
 
     private void saveAndHideTargetMarkers() {
-        if (moveMarker != null && jumpMarker != null) {
-            Point screen = DeviceUtils.getScreenSize(this);
-            preferenceManager.saveTargets(
-                    moveMarker.getCenterScreenX(),
-                    moveMarker.getCenterScreenY(),
-                    jumpMarker.getCenterScreenX(),
-                    jumpMarker.getCenterScreenY(),
-                    Math.max(1f, screen.x),
-                    Math.max(1f, screen.y)
-            );
+        if (moveMarkerActive) {
+            saveMoveMarker();
         }
-        hideTargetMarkersOnly();
-        targetSetupActive = false;
+        if (jumpMarkerActive) {
+            saveJumpMarker();
+        }
     }
 
     private void hideTargetMarkersOnly() {
@@ -465,33 +827,119 @@ public class OverlayService extends Service implements
             jumpMarker.hide();
             jumpMarker = null;
         }
+        moveMarkerActive = false;
+        jumpMarkerActive = false;
     }
 
-    private void refreshStateUi(boolean running) {
-        currentMode = preferenceManager.getSelectedMode();
+    private void refreshGamerUi(boolean running) {
+        currentGamerMode = preferenceManager.getSelectedMode();
         AutomationTimer.StatusSnapshot snapshot = GameAccessibilityService.getGlobalStatusSnapshot();
-        if (floatingController != null) {
-            floatingController.updateUi(currentMode, running, targetSetupActive, snapshot);
+        boolean paused = isAutomationPaused();
+        if (gamerFloatingController != null) {
+            gamerFloatingController.updateUi(
+                    currentGamerMode,
+                    running,
+                    paused,
+                    moveMarkerActive,
+                    jumpMarkerActive,
+                    snapshot
+            );
         }
         if (running) {
-            startTimerLoop();
+            startGamerTimerLoop();
         } else {
-            stopTimerLoop();
+            stopGamerTimerLoop();
         }
-        updateNotification(currentMode, running);
+        updateNotification(ActiveMode.ACTIVE_GAMER, running);
     }
 
-    private void startTimerLoop() {
+    private void syncMouseUi(boolean active, float cursorX, float cursorY, String lastAction) {
+        if (mouseCursorOverlay != null) {
+            if (active) {
+                mouseCursorOverlay.updatePosition(cursorX, cursorY);
+            } else {
+                mouseCursorOverlay.hide();
+                mouseCursorOverlay = null;
+            }
+        }
+        if (mouseFloatingController != null) {
+            mouseFloatingController.updateUi(
+                    active,
+                    mouseController != null && mouseController.isMinimized(),
+                    cursorX,
+                    cursorY,
+                    mouseController != null ? mouseController.getCursorSpeedStepPx() : 28,
+                    lastAction
+            );
+        }
+        Intent b = new Intent(ACTION_MOUSE_STATE_CHANGED);
+        b.setPackage(getPackageName());
+        b.putExtra(EXTRA_MOUSE_ACTIVE, active);
+        b.putExtra(EXTRA_MOUSE_X, cursorX);
+        b.putExtra(EXTRA_MOUSE_Y, cursorY);
+        b.putExtra(EXTRA_MOUSE_ACTION, lastAction == null ? "" : lastAction);
+        try {
+            sendBroadcast(b);
+        } catch (RuntimeException ignored) {
+            // Best-effort dashboard sync.
+        }
+    }
+
+    private void stopGamerModeOnly(String reason) {
+        stopGamerTimerLoop();
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            accessibilityService.stopAutomation(reason);
+        }
+        hideTargetMarkersOnly();
+        if (gamerFloatingController != null) {
+            gamerFloatingController.hide();
+            gamerFloatingController = null;
+        }
+        if (hostedPanelMode == ActiveMode.ACTIVE_GAMER) {
+            hostedPanelMode = ActiveMode.ACTIVE_NONE;
+        }
+    }
+
+    private void stopMouseModeOnly(String reason) {
+        stopMouseTimerLoop();
+        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
+        if (accessibilityService != null) {
+            accessibilityService.cancelMouseGestures();
+        }
+        if (mouseController != null && mouseController.isActive()) {
+            mouseController.stop(reason);
+        }
+        if (mouseCursorOverlay != null) {
+            mouseCursorOverlay.hide();
+            mouseCursorOverlay = null;
+        }
+        if (mouseFloatingController != null) {
+            mouseFloatingController.hide();
+            mouseFloatingController = null;
+        }
+        if (hostedPanelMode == ActiveMode.ACTIVE_MOUSE) {
+            hostedPanelMode = ActiveMode.ACTIVE_NONE;
+        }
+    }
+
+    private void startGamerTimerLoop() {
         if (mainHandler == null) {
             return;
         }
-        mainHandler.removeCallbacks(timerRefreshRunnable);
-        mainHandler.post(timerRefreshRunnable);
+        mainHandler.removeCallbacks(gamerTimerRunnable);
+        mainHandler.post(gamerTimerRunnable);
     }
 
-    private void stopTimerLoop() {
+    private void stopGamerTimerLoop() {
         if (mainHandler != null) {
-            mainHandler.removeCallbacks(timerRefreshRunnable);
+            mainHandler.removeCallbacks(gamerTimerRunnable);
+        }
+    }
+
+    private void stopMouseTimerLoop() {
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(mouseTimerRunnable);
         }
     }
 
@@ -532,17 +980,20 @@ public class OverlayService extends Service implements
     }
 
     private void cleanupAll() {
-        stopTimerLoop();
+        stopGamerTimerLoop();
+        stopMouseTimerLoop();
+        ModeManager.getInstance().deactivateGamer("Overlay closed");
+        ModeManager.getInstance().deactivateMouse("Overlay closed");
         GameAccessibilityService.triggerEmergencyStop(this, "Overlay closed");
         GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
         if (accessibilityService != null) {
             accessibilityService.setAutomationObserver(null);
         }
+        stopMouseModeOnly("Overlay closed");
         hideTargetMarkersOnly();
-        targetSetupActive = false;
-        if (floatingController != null) {
-            floatingController.hide();
-            floatingController = null;
+        if (gamerFloatingController != null) {
+            gamerFloatingController.hide();
+            gamerFloatingController = null;
         }
         if (overlayWindowManager != null) {
             overlayWindowManager.removeAllViews();
@@ -550,6 +1001,7 @@ public class OverlayService extends Service implements
         if (mainHandler != null) {
             mainHandler.removeCallbacksAndMessages(null);
         }
+        hostedPanelMode = ActiveMode.ACTIVE_NONE;
     }
 
     private void startForegroundCompat(Notification notification) {
@@ -582,14 +1034,14 @@ public class OverlayService extends Service implements
         nm.createNotificationChannel(channel);
     }
 
-    private void updateNotification(int mode, boolean running) {
+    private void updateNotification(ActiveMode mode, boolean running) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
             nm.notify(NOTIFICATION_ID, buildNotification(mode, running));
         }
     }
 
-    private Notification buildNotification(int mode, boolean running) {
+    private Notification buildNotification(ActiveMode activeMode, boolean running) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
@@ -618,11 +1070,15 @@ public class OverlayService extends Service implements
         );
 
         int bodyRes;
-        if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
+        if (activeMode == ActiveMode.ACTIVE_MOUSE) {
+            bodyRes = running
+                    ? R.string.notification_body_mouse_running
+                    : R.string.notification_body_mouse_idle;
+        } else if (currentGamerMode == PreferenceManager.MODE_KEEP_AWAKE) {
             bodyRes = running
                     ? R.string.notification_body_awake_running
                     : R.string.notification_body_awake_idle;
-        } else if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
+        } else if (currentGamerMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
             bodyRes = running
                     ? R.string.notification_body_bounce_running
                     : R.string.notification_body_bounce_idle;

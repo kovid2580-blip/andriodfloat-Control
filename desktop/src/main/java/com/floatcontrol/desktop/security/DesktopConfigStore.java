@@ -2,6 +2,7 @@ package com.floatcontrol.desktop.security;
 
 import com.floatcontrol.desktop.windows.WindowsPlatformInfo;
 import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.modes.MouseFloatingConfig;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.shared.validation.InputValidator;
@@ -24,6 +25,7 @@ public final class DesktopConfigStore {
     private final Path configFile;
 
     private FloatControlConfig config = new FloatControlConfig();
+    private MouseFloatingConfig mouseConfig = new MouseFloatingConfig();
     private boolean useCustomStartPosition = false;
     private float customStartX = 200f;
     private float customStartY = 200f;
@@ -81,6 +83,27 @@ public final class DesktopConfigStore {
             int customMins = parseInt(props.getProperty("session_timer_custom_minutes"), 0);
             loaded.sessionTimer = new SessionTimerConfig(preset, customMins);
 
+            MouseFloatingConfig loadedMouse = new MouseFloatingConfig();
+            loadedMouse.cursorSpeedStepPx = MouseFloatingConfig.clampCursorStep(
+                    parseInt(props.getProperty("mouse_cursor_speed"), MouseFloatingConfig.DEFAULT_CURSOR_SPEED_STEP_PX)
+            );
+            loadedMouse.autoBounceCursor = Boolean.parseBoolean(props.getProperty("mouse_auto_move", "false"));
+            loadedMouse.cursorBounceSpeedPx = MouseFloatingConfig.clampBounceSpeed(
+                    parseFloat(props.getProperty("mouse_bounce_speed"), loadedMouse.cursorBounceSpeedPx)
+            );
+            loadedMouse.cursorBounceRandomness = MouseFloatingConfig.clampBounceRandomness(
+                    parseFloat(props.getProperty("mouse_bounce_randomness"), loadedMouse.cursorBounceRandomness)
+            );
+            loadedMouse.panelX = parseInt(props.getProperty("mouse_panel_x"), -1);
+            loadedMouse.panelY = parseInt(props.getProperty("mouse_panel_y"), -1);
+            loadedMouse.panelMinimized = Boolean.parseBoolean(props.getProperty("mouse_panel_minimized", "false"));
+            SessionDuration.Preset mousePreset = SessionDuration.Preset.fromName(
+                    props.getProperty("mouse_session_timer_preset", SessionDuration.Preset.UNLIMITED.name())
+            );
+            int mouseCustomMins = parseInt(props.getProperty("mouse_session_timer_custom_minutes"), 0);
+            loadedMouse.mouseSessionTimer = new SessionTimerConfig(mousePreset, mouseCustomMins);
+            this.mouseConfig = loadedMouse;
+
             this.useCustomStartPosition = Boolean.parseBoolean(props.getProperty("use_custom_start", "false"));
             float sx = parseFloat(props.getProperty("custom_start_x"), 200f);
             float sy = parseFloat(props.getProperty("custom_start_y"), 200f);
@@ -119,6 +142,16 @@ public final class DesktopConfigStore {
             SessionTimerConfig stc = config.sessionTimer != null ? config.sessionTimer : new SessionTimerConfig();
             props.setProperty("session_timer_preset", stc.preset.name());
             props.setProperty("session_timer_custom_minutes", Integer.toString(stc.customMinutes));
+            props.setProperty("mouse_cursor_speed", Integer.toString(MouseFloatingConfig.clampCursorStep(mouseConfig.cursorSpeedStepPx)));
+            props.setProperty("mouse_auto_move", Boolean.toString(mouseConfig.autoBounceCursor));
+            props.setProperty("mouse_bounce_speed", Float.toString(MouseFloatingConfig.clampBounceSpeed(mouseConfig.cursorBounceSpeedPx)));
+            props.setProperty("mouse_bounce_randomness", Float.toString(MouseFloatingConfig.clampBounceRandomness(mouseConfig.cursorBounceRandomness)));
+            props.setProperty("mouse_panel_x", Integer.toString(mouseConfig.panelX));
+            props.setProperty("mouse_panel_y", Integer.toString(mouseConfig.panelY));
+            props.setProperty("mouse_panel_minimized", Boolean.toString(mouseConfig.panelMinimized));
+            SessionTimerConfig mstc = mouseConfig.mouseSessionTimer != null ? mouseConfig.mouseSessionTimer : new SessionTimerConfig();
+            props.setProperty("mouse_session_timer_preset", mstc.preset.name());
+            props.setProperty("mouse_session_timer_custom_minutes", Integer.toString(mstc.customMinutes));
             props.setProperty("use_custom_start", Boolean.toString(useCustomStartPosition));
             props.setProperty("custom_start_x", Float.toString(customStartX));
             props.setProperty("custom_start_y", Float.toString(customStartY));
@@ -136,6 +169,35 @@ public final class DesktopConfigStore {
 
     public synchronized FloatControlConfig getConfig() {
         return config;
+    }
+
+    public synchronized MouseFloatingConfig getMouseConfig() {
+        return mouseConfig;
+    }
+
+    public synchronized void saveMousePanelPosition(int x, int y) {
+        if (x < -16384 || x > 16384 || y < -16384 || y > 16384) {
+            return;
+        }
+        mouseConfig.panelX = x;
+        mouseConfig.panelY = y;
+        save();
+    }
+
+    public synchronized SessionDuration getMouseSessionDuration() {
+        if (mouseConfig.mouseSessionTimer == null) {
+            mouseConfig.mouseSessionTimer = new SessionTimerConfig();
+        }
+        return mouseConfig.mouseSessionTimer.toSessionDuration();
+    }
+
+    public synchronized void setMouseSessionTimerConfig(SessionTimerConfig timerConfig) {
+        if (timerConfig == null) {
+            mouseConfig.mouseSessionTimer = new SessionTimerConfig();
+        } else {
+            mouseConfig.mouseSessionTimer = new SessionTimerConfig(timerConfig.preset, timerConfig.customMinutes);
+        }
+        save();
     }
 
     public synchronized SessionDuration getSessionDuration() {
@@ -216,6 +278,7 @@ public final class DesktopConfigStore {
 
     public synchronized void clearAll() {
         this.config = new FloatControlConfig();
+        this.mouseConfig = new MouseFloatingConfig();
         this.useCustomStartPosition = false;
         this.customStartX = 200f;
         this.customStartY = 200f;

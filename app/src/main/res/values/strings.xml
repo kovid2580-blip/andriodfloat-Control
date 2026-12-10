@@ -1,7 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FloatControl</string>
-    <string name="app_subtitle">Floating Gaming Automation Controller</string>
+    <string name="app_subtitle">Choose how you want to use FloatControl.</string>
+
+    <string name="mode_selection_active_fmt">Active Input Mode: %1$s</string>
+    <string name="mode_card_gamer_title">Gamer Mode</string>
+    <string name="mode_card_gamer_desc">Gaming automation, movement controls and session management.</string>
+    <string name="mode_card_gamer_cta">Open Gamer Mode</string>
+    <string name="mode_card_mouse_title">Mouse Floating Mode</string>
+    <string name="mode_card_mouse_desc">Floating mouse controls, cursor movement and click operations.</string>
+    <string name="mode_card_mouse_cta">Open Mouse Floating Mode</string>
+
+    <string name="gamer_dashboard_title">Gamer Mode</string>
+    <string name="gamer_dashboard_subtitle">Gaming automation, targets, timers and diagnostics</string>
+    <string name="mouse_dashboard_title">Mouse Floating Mode</string>
+    <string name="mouse_dashboard_subtitle">Floating cursor movement, click actions and scroll controls</string>
+    <string name="back_to_modes">Back to Modes</string>
+    <string name="open_gamer_floating_panel">Open Gamer Floating Panel</string>
+    <string name="open_mouse_floating_panel">Show Floating Mouse Panel</string>
+    <string name="stop_mouse_floating_panel">Stop Floating Mouse</string>
+
+    <string name="gamer_action_start">Start</string>
+    <string name="gamer_action_pause">Pause</string>
+    <string name="gamer_action_resume">Resume</string>
+    <string name="gamer_action_stop">Stop</string>
+    <string name="pill_move_target">Move</string>
+    <string name="pill_jump_target">Jump</string>
+    <string name="pill_save_move">Save Move</string>
+    <string name="pill_save_jump">Save Jump</string>
+    <string name="pill_pause">Pause</string>
+    <string name="pill_resume">Resume</string>
+    <string name="pill_status_paused">PAUSED</string>
+
+    <string name="mouse_section_controls">Floating Mouse Controls</string>
+    <string name="mouse_section_speed">Cursor Speed &amp; Position</string>
+    <string name="mouse_speed_fmt">Cursor Step Speed: %1$d px</string>
+    <string name="mouse_cursor_pos_fmt">Virtual Cursor: (%1$d, %2$d)</string>
+    <string name="mouse_panel_pos_fmt">Floating Panel: (%1$d, %2$d)</string>
+    <string name="mouse_panel_pos_default">Floating Panel: Default Position</string>
+    <string name="mouse_reset_panel_pos">Reset Panel Position</string>
+    <string name="mouse_actions_label">Quick Mouse Actions (Accessibility Dispatched)</string>
+    <string name="mouse_left_click">Left Click</string>
+    <string name="mouse_double_click">Double Click</string>
+    <string name="mouse_right_click">Right Click</string>
+    <string name="mouse_scroll_up">Scroll Up</string>
+    <string name="mouse_scroll_down">Scroll Down</string>
+    <string name="mouse_pill_badge">MOUSE</string>
+    <string name="mouse_pill_ready">READY</string>
+    <string name="mouse_pill_active">ACTIVE</string>
+    <string name="mouse_pill_lclick">L-Click</string>
+    <string name="mouse_pill_dclick">2x</string>
+    <string name="mouse_pill_rclick">R-Click</string>
+    <string name="mouse_pill_scrup">Scr ▲</string>
+    <string name="mouse_pill_scrdown">Scr ▼</string>
+    <string name="mouse_pill_min">Min</string>
+    <string name="mouse_pill_exp">Exp</string>
+    <string name="mouse_pill_touchpad">Drag here to move cursor</string>
+    <string name="mouse_section_timer">Optional Mouse Session Timer</string>
+    <string name="mouse_timer_desc">Independent of Gamer Mode timer. Unlimited by default with no hidden timeout.</string>
+    <string name="mouse_android_limitation">Note: Android AccessibilityService renders a virtual non-blocking pointer and dispatches click, double-tap, long-press (right-click context), and scroll gestures cleanly through other apps.</string>
+    <string name="notification_body_mouse_idle">Mouse Floating Mode ready</string>
+    <string name="notification_body_mouse_running">Mouse Floating Panel active</string>
 
     <string name="accessibility_service_label">FloatControl Gesture Service</string>
     <string name="accessibility_service_description">Dispatches scheduled touch gestures for Gamer Avatar mode and best-effort Keep-Awake micro-taps, and detects foreground app switches to stop automation automatically.</string>

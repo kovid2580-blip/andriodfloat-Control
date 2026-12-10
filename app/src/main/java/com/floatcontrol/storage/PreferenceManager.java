@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.floatcontrol.shared.configuration.FloatControlConfig;
+import com.floatcontrol.shared.modes.MouseFloatingConfig;
 import com.floatcontrol.shared.movement.RandomBounceEngine;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
@@ -45,6 +46,16 @@ public final class PreferenceManager {
     public static final String KEY_PIN_LOCK_TIMEOUT_MS = "pin_lock_timeout_ms";
     public static final String KEY_SESSION_TIMER_PRESET = "session_timer_preset";
     public static final String KEY_SESSION_TIMER_CUSTOM_MINUTES = "session_timer_custom_minutes";
+
+    // Independent Mouse Floating Mode keys
+    public static final String KEY_MOUSE_CURSOR_SPEED_STEP = "mouse_cursor_speed_step";
+    public static final String KEY_MOUSE_PANEL_X = "mouse_panel_x";
+    public static final String KEY_MOUSE_PANEL_Y = "mouse_panel_y";
+    public static final String KEY_MOUSE_PANEL_MINIMIZED = "mouse_panel_minimized";
+    public static final String KEY_MOUSE_CURSOR_X = "mouse_cursor_x";
+    public static final String KEY_MOUSE_CURSOR_Y = "mouse_cursor_y";
+    public static final String KEY_MOUSE_SESSION_TIMER_PRESET = "mouse_session_timer_preset";
+    public static final String KEY_MOUSE_SESSION_TIMER_CUSTOM_MINUTES = "mouse_session_timer_custom_minutes";
 
     private final SharedPreferences prefs;
 
@@ -217,8 +228,7 @@ public final class PreferenceManager {
     public SessionTimerConfig getSessionTimerConfig() {
         String presetName = prefs.getString(
                 KEY_SESSION_TIMER_PRESET,
-                SessionDuration.Preset.UNLIMITED.name()
-        );
+                SessionDuration.Preset.UNLIMITED.name());
         SessionDuration.Preset preset = SessionDuration.Preset.fromName(presetName);
         int customMins = prefs.getInt(KEY_SESSION_TIMER_CUSTOM_MINUTES, 0);
         return new SessionTimerConfig(preset, customMins);
@@ -243,6 +253,103 @@ public final class PreferenceManager {
 
     public SessionDuration getSessionDuration() {
         return getSessionTimerConfig().toSessionDuration();
+    }
+
+    public int getMouseCursorSpeedStepPx() {
+        int val = prefs.getInt(KEY_MOUSE_CURSOR_SPEED_STEP, MouseFloatingConfig.DEFAULT_CURSOR_SPEED_STEP_PX);
+        return MouseFloatingConfig.clampCursorStep(val);
+    }
+
+    public void setMouseCursorSpeedStepPx(int stepPx) {
+        prefs.edit().putInt(KEY_MOUSE_CURSOR_SPEED_STEP, MouseFloatingConfig.clampCursorStep(stepPx)).apply();
+    }
+
+    public boolean hasMousePanelPosition() {
+        return prefs.contains(KEY_MOUSE_PANEL_X) && prefs.contains(KEY_MOUSE_PANEL_Y);
+    }
+
+    public int getMousePanelX(int defaultValue) {
+        int val = prefs.getInt(KEY_MOUSE_PANEL_X, defaultValue);
+        return val < 0 ? Math.max(0, defaultValue) : val;
+    }
+
+    public int getMousePanelY(int defaultValue) {
+        int val = prefs.getInt(KEY_MOUSE_PANEL_Y, defaultValue);
+        return val < 0 ? Math.max(0, defaultValue) : val;
+    }
+
+    public void saveMousePanelPosition(int x, int y) {
+        if (x < 0 || y < 0 || x > MAX_REASONABLE_COORDINATE || y > MAX_REASONABLE_COORDINATE) {
+            return;
+        }
+        prefs.edit()
+                .putInt(KEY_MOUSE_PANEL_X, x)
+                .putInt(KEY_MOUSE_PANEL_Y, y)
+                .apply();
+    }
+
+    public void resetMousePanelPosition() {
+        prefs.edit()
+                .remove(KEY_MOUSE_PANEL_X)
+                .remove(KEY_MOUSE_PANEL_Y)
+                .apply();
+    }
+
+    public boolean isMousePanelMinimized() {
+        return prefs.getBoolean(KEY_MOUSE_PANEL_MINIMIZED, false);
+    }
+
+    public void setMousePanelMinimized(boolean minimized) {
+        prefs.edit().putBoolean(KEY_MOUSE_PANEL_MINIMIZED, minimized).apply();
+    }
+
+    public float getMouseCursorX(float defaultValue) {
+        return readCoordinate(KEY_MOUSE_CURSOR_X, defaultValue, MAX_REASONABLE_COORDINATE);
+    }
+
+    public float getMouseCursorY(float defaultValue) {
+        return readCoordinate(KEY_MOUSE_CURSOR_Y, defaultValue, MAX_REASONABLE_COORDINATE);
+    }
+
+    public void saveMouseCursorPosition(float x, float y, float maxX, float maxY) {
+        if (!isValidCoordinate(x, maxX) || !isValidCoordinate(y, maxY)) {
+            return;
+        }
+        prefs.edit()
+                .putFloat(KEY_MOUSE_CURSOR_X, x)
+                .putFloat(KEY_MOUSE_CURSOR_Y, y)
+                .apply();
+    }
+
+    public SessionTimerConfig getMouseSessionTimerConfig() {
+        String presetName = prefs.getString(
+                KEY_MOUSE_SESSION_TIMER_PRESET,
+                SessionDuration.Preset.UNLIMITED.name()
+        );
+        SessionDuration.Preset preset = SessionDuration.Preset.fromName(presetName);
+        int customMins = prefs.getInt(KEY_MOUSE_SESSION_TIMER_CUSTOM_MINUTES, 0);
+        return new SessionTimerConfig(preset, customMins);
+    }
+
+    public void setMouseSessionTimerConfig(SessionTimerConfig config) {
+        SessionTimerConfig safe = config == null ? new SessionTimerConfig() : config;
+        SessionDuration.Preset preset = safe.preset == null
+                ? SessionDuration.Preset.UNLIMITED
+                : safe.preset;
+        int customMins = SessionDuration.isValidCustomMinutes(safe.customMinutes)
+                ? safe.customMinutes
+                : 0;
+        if (preset == SessionDuration.Preset.CUSTOM && customMins <= 0) {
+            preset = SessionDuration.Preset.UNLIMITED;
+        }
+        prefs.edit()
+                .putString(KEY_MOUSE_SESSION_TIMER_PRESET, preset.name())
+                .putInt(KEY_MOUSE_SESSION_TIMER_CUSTOM_MINUTES, customMins)
+                .apply();
+    }
+
+    public SessionDuration getMouseSessionDuration() {
+        return getMouseSessionTimerConfig().toSessionDuration();
     }
 
     public void clearAllConfiguration() {
