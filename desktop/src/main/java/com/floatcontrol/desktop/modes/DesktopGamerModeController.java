@@ -7,7 +7,7 @@ import com.floatcontrol.shared.timers.AutomationTimerCalculator;
 import com.floatcontrol.shared.timers.SessionDuration;
 
 /**
- * Windows Gamer Mode controller managing gaming automation loops (Random Bounce / Keep-Awake),
+ * Windows Gamer Mode controller managing Move &amp; Jump gaming automation,
  * Pause/Resume/Stop, Gamer session timers, and strict isolation from Mouse Floating Mode.
  */
 public final class DesktopGamerModeController {
@@ -46,20 +46,23 @@ public final class DesktopGamerModeController {
         modeManager.activateGamerMode("Gamer Mode started");
         FloatControlConfig cfg = configStore.getConfig();
         SessionDuration sessionDuration = configStore.getSessionDuration();
-        if (cfg.selectedMode == FloatControlConfig.MODE_KEEP_AWAKE) {
-            return automationService.startKeepAwakeMicroCursor(cfg.lowDistractionMode, sessionDuration);
-        }
-        return automationService.startRandomBounce(
-                cfg.bounceSpeedPx,
-                cfg.bounceRandomness,
-                cfg.bounceMarginPx,
-                cfg.multiMonitorEnabled,
-                cfg.lowDistractionMode,
-                configStore.isUseCustomStartPosition(),
-                configStore.getCustomStartX(),
-                configStore.getCustomStartY(),
+        return automationService.startGamerAutomation(
+                Math.round(cfg.gamerMoveX),
+                Math.round(cfg.gamerMoveY),
+                Math.round(cfg.gamerJumpX),
+                Math.round(cfg.gamerJumpY),
                 sessionDuration
         );
+    }
+
+    public void triggerMoveNow() {
+        FloatControlConfig cfg = configStore.getConfig();
+        automationService.triggerMoveOnce(Math.round(cfg.gamerMoveX), Math.round(cfg.gamerMoveY));
+    }
+
+    public void triggerJumpNow() {
+        FloatControlConfig cfg = configStore.getConfig();
+        automationService.triggerJumpOnce(Math.round(cfg.gamerJumpX), Math.round(cfg.gamerJumpY));
     }
 
     public boolean pause(String reason) {

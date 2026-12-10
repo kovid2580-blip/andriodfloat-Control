@@ -19,7 +19,6 @@ import org.junit.rules.TemporaryFolder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -40,12 +39,11 @@ public class DesktopModeSeparationTest {
 
         FakeMouseAdapter mouse = new FakeMouseAdapter();
         AtomicLong clock = new AtomicLong(10_000L);
-        TimeSource time = () -> clock.get();
+        TimeSource time = clock::get;
         DesktopAutomationService automation = new DesktopAutomationService(
                 mouse,
                 (multi, margin) -> MovementBounds.ofSize(1920f, 1080f, margin),
-                time,
-                new Random(5L)
+                time
         );
         DesktopModeManager modeManager = new DesktopModeManager(
                 store,
@@ -75,6 +73,12 @@ public class DesktopModeSeparationTest {
         assertTrue(modeManager.getGamerController().isRunning());
         assertFalse(modeManager.getMouseController().isActive());
 
+        // Manual Move & Jump triggers execute Move swipe and Jump click
+        modeManager.getGamerController().triggerMoveNow();
+        modeManager.getGamerController().triggerJumpNow();
+        assertTrue(mouse.actions.contains("SWIPE:400,650->400,500"));
+        assertTrue(mouse.actions.contains("L@1100,650"));
+
         // Switch to Mouse Mode -> stops Gamer Mode first
         assertTrue(modeManager.getMouseController().start());
         assertEquals(ActiveMode.ACTIVE_MOUSE, modeManager.getActiveMode());
@@ -82,7 +86,7 @@ public class DesktopModeSeparationTest {
         assertTrue(modeManager.getMouseController().isActive());
         assertEquals(1, gamerUiHidden.get());
 
-        // Mouse session timer stays Unlimited independently of Gamer Mode's 30-min timer!
+        // Mouse session timer stays Unlimited independently of Gamer Mode's 30-min timer
         assertTrue(store.getMouseSessionDuration().isUnlimited());
 
         // Perform real mouse clicks, double click, right click, and scroll
@@ -125,6 +129,52 @@ public class DesktopModeSeparationTest {
         assertFalse(mc.isActive());
     }
 
+    @Test
+    public void desktopTargetVisibilityAndCoordinatesPersistIndependentlyOfMouseMode() {
+        Path cfgFile = tempFolder.getRoot().toPath().resolve("targets.properties");
+        DesktopConfigStore store = new DesktopConfigStore(cfgFile);
+
+        assertFalse(store.isGamerTargetsVisible());
+        assertTrue(store.setGamerTargets(320f, 540f, 1250f, 620f));
+        store.setGamerTargetsVisible(true);
+
+        // Out-of-bounds or NaN target coordinates must be rejected safely
+        assertFalse(store.setGamerTargets(-20000f, 540f, 1250f, 620f));
+        assertFalse(store.setGamerTargets(320f, Float.NaN, 1250f, 620f));
+
+        DesktopConfigStore reloaded = new DesktopConfigStore(cfgFile);
+        assertTrue(reloaded.isGamerTargetsVisible());
+        assertEquals(320f, reloaded.getConfig().gamerMoveX, 0.01f);
+        assertEquals(540f, reloaded.getConfig().gamerMoveY, 0.01f);
+        assertEquals(1250f, reloaded.getConfig().gamerJumpX, 0.01f);
+        assertEquals(620f, reloaded.getConfig().gamerJumpY, 0.01f);
+
+        FakeMouseAdapter mouse = new FakeMouseAdapter();
+        DesktopAutomationService automation = new DesktopAutomationService(
+                mouse,
+                (multi, margin) -> MovementBounds.ofSize(1920f, 1080f, margin)
+        );
+        DesktopModeManager modeManager = new DesktopModeManager(
+                reloaded,
+                automation,
+                mouse,
+                (multi, margin) -> MovementBounds.ofSize(1920f, 1080f, margin)
+        );
+
+        modeManager.getGamerController().triggerMoveNow();
+        modeManager.getGamerController().triggerJumpNow();
+        assertTrue(mouse.actions.contains("SWIPE:320,540->320,390"));
+        assertTrue(mouse.actions.contains("L@1250,620"));
+
+        // Switching to Mouse Mode and moving cursor leaves Gamer targets untouched
+        assertTrue(modeManager.getMouseController().start());
+        modeManager.getMouseController().moveCursorDirection(1, 1);
+        reloaded.saveMousePanelPosition(180, 260);
+        assertEquals(320f, reloaded.getConfig().gamerMoveX, 0.01f);
+        assertEquals(1250f, reloaded.getConfig().gamerJumpX, 0.01f);
+        assertTrue(reloaded.isGamerTargetsVisible());
+    }
+
     private static final class FakeMouseAdapter implements MouseAdapter {
         final List<String> actions = new ArrayList<>();
         int x = 200;
@@ -159,6 +209,11 @@ public class DesktopModeSeparationTest {
         @Override
         public void scrollAt(int x, int y, int wheelAmount) {
             actions.add("SCR:" + wheelAmount);
+        }
+
+        @Override
+        public void swipeDrag(int startX, int startY, int endX, int endY, long durationMs) {
+            actions.add("SWIPE:" + startX + "," + startY + "->" + endX + "," + endY);
         }
     }
 }

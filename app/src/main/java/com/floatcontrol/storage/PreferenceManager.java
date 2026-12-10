@@ -5,23 +5,19 @@ import android.content.SharedPreferences;
 
 import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.modes.MouseFloatingConfig;
-import com.floatcontrol.shared.movement.RandomBounceEngine;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.shared.validation.InputValidator;
 
 /**
- * Lightweight MODE_PRIVATE SharedPreferences wrapper for FloatControl
- * configuration
- * and validated screen coordinates, delegating validation to shared
- * InputValidator.
- * Never stores PINs or authentication material.
+ * Lightweight MODE_PRIVATE SharedPreferences wrapper for FloatControl Gamer
+ * Mode
+ * and Mouse Floating Mode independent settings. Never stores PINs or
+ * authentication material.
  */
 public final class PreferenceManager {
 
-    public static final int MODE_GAMER_AVATAR = FloatControlConfig.MODE_GAMER_AVATAR;
-    public static final int MODE_KEEP_AWAKE = FloatControlConfig.MODE_KEEP_AWAKE;
-    public static final int MODE_RANDOM_BOUNCE = FloatControlConfig.MODE_RANDOM_BOUNCE;
+    public static final int MODE_GAMER = FloatControlConfig.MODE_GAMER;
 
     public static final long DEFAULT_LOCK_TIMEOUT_MS = FloatControlConfig.DEFAULT_LOCK_TIMEOUT_MS;
     public static final long MAX_LOCK_TIMEOUT_MS = FloatControlConfig.MAX_LOCK_TIMEOUT_MS;
@@ -34,15 +30,12 @@ public final class PreferenceManager {
     public static final String KEY_JUMP_X = "jump_x";
     public static final String KEY_JUMP_Y = "jump_y";
     public static final String KEY_TARGETS_SAVED = "targets_saved";
-    public static final String KEY_SELECTED_MODE = "selected_mode";
-    public static final String KEY_LAST_NON_BOUNCE_MODE = "last_non_bounce_mode";
-    public static final String KEY_BOUNCE_SPEED_PX = "bounce_speed_px";
-    public static final String KEY_BOUNCE_RANDOMNESS = "bounce_randomness";
-    public static final String KEY_BOUNCE_MARGIN_PX = "bounce_margin_px";
+    public static final String KEY_GAMER_TARGETS_VISIBLE = "gamer_targets_visible";
     public static final String KEY_LOW_DISTRACTION_MODE = "low_distraction_mode";
     public static final String KEY_TARGET_GAME_PACKAGE = "target_game_package";
     public static final String KEY_PILL_X = "pill_x";
     public static final String KEY_PILL_Y = "pill_y";
+    public static final String KEY_GAMER_PANEL_MINIMIZED = "gamer_panel_minimized";
     public static final String KEY_PIN_LOCK_TIMEOUT_MS = "pin_lock_timeout_ms";
     public static final String KEY_SESSION_TIMER_PRESET = "session_timer_preset";
     public static final String KEY_SESSION_TIMER_CUSTOM_MINUTES = "session_timer_custom_minutes";
@@ -70,57 +63,28 @@ public final class PreferenceManager {
         this.prefs = prefs;
     }
 
-    public int getSelectedMode() {
-        return InputValidator.normalizeMode(prefs.getInt(KEY_SELECTED_MODE, MODE_GAMER_AVATAR));
-    }
-
-    public void setSelectedMode(int mode) {
-        int normalized = InputValidator.normalizeMode(mode);
-        SharedPreferences.Editor editor = prefs.edit().putInt(KEY_SELECTED_MODE, normalized);
-        if (normalized != MODE_RANDOM_BOUNCE) {
-            editor.putInt(KEY_LAST_NON_BOUNCE_MODE, normalized);
-        }
-        editor.apply();
-    }
-
-    public int getLastNonBounceMode() {
-        int mode = prefs.getInt(KEY_LAST_NON_BOUNCE_MODE, MODE_GAMER_AVATAR);
-        return (mode == MODE_KEEP_AWAKE) ? MODE_KEEP_AWAKE : MODE_GAMER_AVATAR;
-    }
-
-    public float getBounceSpeedPx() {
-        float val = prefs.getFloat(KEY_BOUNCE_SPEED_PX, RandomBounceEngine.DEFAULT_SPEED_PX_PER_SEC);
-        return InputValidator.clampSpeed(val);
-    }
-
-    public void setBounceSpeedPx(float speedPxPerSec) {
-        prefs.edit().putFloat(KEY_BOUNCE_SPEED_PX, InputValidator.clampSpeed(speedPxPerSec)).apply();
-    }
-
-    public float getBounceRandomness() {
-        float val = prefs.getFloat(KEY_BOUNCE_RANDOMNESS, RandomBounceEngine.DEFAULT_RANDOMNESS);
-        return InputValidator.clampRandomness(val);
-    }
-
-    public void setBounceRandomness(float randomnessIntensity) {
-        prefs.edit().putFloat(KEY_BOUNCE_RANDOMNESS, InputValidator.clampRandomness(randomnessIntensity)).apply();
-    }
-
-    public float getBounceMarginPx() {
-        float val = prefs.getFloat(KEY_BOUNCE_MARGIN_PX, RandomBounceEngine.DEFAULT_MARGIN_PX);
-        return InputValidator.clampMargin(val);
-    }
-
-    public void setBounceMarginPx(float marginPx) {
-        prefs.edit().putFloat(KEY_BOUNCE_MARGIN_PX, InputValidator.clampMargin(marginPx)).apply();
-    }
-
     public boolean isLowDistractionMode() {
         return prefs.getBoolean(KEY_LOW_DISTRACTION_MODE, false);
     }
 
     public void setLowDistractionMode(boolean enabled) {
         prefs.edit().putBoolean(KEY_LOW_DISTRACTION_MODE, enabled).apply();
+    }
+
+    public boolean isGamerPanelMinimized() {
+        return prefs.getBoolean(KEY_GAMER_PANEL_MINIMIZED, false);
+    }
+
+    public void setGamerPanelMinimized(boolean minimized) {
+        prefs.edit().putBoolean(KEY_GAMER_PANEL_MINIMIZED, minimized).apply();
+    }
+
+    public boolean isTargetsVisible() {
+        return prefs.getBoolean(KEY_GAMER_TARGETS_VISIBLE, false);
+    }
+
+    public void setTargetsVisible(boolean visible) {
+        prefs.edit().putBoolean(KEY_GAMER_TARGETS_VISIBLE, visible).apply();
     }
 
     public boolean hasSavedTargets() {
@@ -324,8 +288,7 @@ public final class PreferenceManager {
     public SessionTimerConfig getMouseSessionTimerConfig() {
         String presetName = prefs.getString(
                 KEY_MOUSE_SESSION_TIMER_PRESET,
-                SessionDuration.Preset.UNLIMITED.name()
-        );
+                SessionDuration.Preset.UNLIMITED.name());
         SessionDuration.Preset preset = SessionDuration.Preset.fromName(presetName);
         int customMins = prefs.getInt(KEY_MOUSE_SESSION_TIMER_CUSTOM_MINUTES, 0);
         return new SessionTimerConfig(preset, customMins);

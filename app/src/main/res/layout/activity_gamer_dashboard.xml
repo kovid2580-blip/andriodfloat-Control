@@ -51,7 +51,7 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <!-- Always-Accessible Emergency Stop (Stops both modes, never requires PIN, 5s hold) -->
+        <!-- Emergency Stop (Accessible from Dashboards & Security & Privacy; removed from floating panel) -->
         <Button
             android:id="@+id/btnMainEmergencyStop"
             android:layout_width="match_parent"
@@ -389,9 +389,21 @@
                 android:text="@string/privacy_network_desc"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnSecurityEmergencyStop"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_button_danger"
+                android:text="@string/emergency_stop_button"
+                android:textAllCaps="true"
+                android:textColor="@color/accent_red"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Input & Performance Diagnostics -->
+        <!-- Input & Frame Diagnostics (Inside Gamer Mode) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -585,27 +597,22 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
                 android:layout_marginBottom="10dp"
-                android:text="@string/section_mode"
+                android:text="@string/section_gamer_automation"
                 android:textAllCaps="true"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
-            <RadioGroup
-                android:id="@+id/rgOperatingMode"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="14dp">
 
-                <RadioButton
-                    android:id="@+id/rbModeGamer"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:buttonTint="@color/accent_primary"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="0dp"
                     android:text="@string/mode_gamer_title"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
@@ -614,70 +621,34 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="4dp"
                     android:text="@string/mode_gamer_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="12dp"
-                    android:background="@color/border_subtle" />
-
-                <RadioButton
-                    android:id="@+id/rbModeKeepAwake"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="@color/accent_primary"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="0dp"
-                    android:text="@string/mode_keep_awake_title"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
                 <TextView
+                    android:id="@+id/tvTargetSummary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/mode_keep_awake_desc"
-                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/accent_primary"
                     android:textSize="12sp" />
 
-                <View
+                <Button
+                    android:id="@+id/btnDashboardToggleTargets"
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="12dp"
-                    android:background="@color/border_subtle" />
-
-                <RadioButton
-                    android:id="@+id/rbModeRandomBounce"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="@color/accent_primary"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="0dp"
-                    android:text="@string/mode_bounce_title"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_button_secondary"
+                    android:text="@string/gamer_show_targets"
+                    android:textAllCaps="false"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
+            </LinearLayout>
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/mode_bounce_desc"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </RadioGroup>
-
-            <!-- Gamer Automation Duration -->
+            <!-- Gamer Automation Duration (Unlimited Default) -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -952,13 +923,25 @@
                 android:id="@+id/btnLaunchController"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="24dp"
-                android:layout_marginBottom="12dp"
+                android:layout_marginTop="22dp"
                 android:background="@drawable/bg_button_primary"
                 android:text="@string/open_gamer_floating_panel"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnHideGamerController"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_button_secondary"
+                android:text="@string/hide_gamer_floating_panel"
+                android:textAllCaps="false"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

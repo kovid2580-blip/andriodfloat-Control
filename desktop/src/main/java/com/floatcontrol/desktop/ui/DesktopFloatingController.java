@@ -1,7 +1,6 @@
 package com.floatcontrol.desktop.ui;
 
 import com.floatcontrol.desktop.security.DesktopConfigStore;
-import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.timers.AutomationTimerCalculator;
 
 import java.awt.BasicStroke;
@@ -28,9 +27,10 @@ import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 
 /**
- * Compact, draggable, non-focus-stealing always-on-top Windows Gamer Floating Control Panel.
- * Contains strictly Gamer Mode controls: Start/Pause/Resume, Stop, Bounce toggle,
- * Session timers, Emergency Stop, Dashboard shortcut, and Hide.
+ * Clean, always-on-top Windows Gamer Floating Control Panel hosting strictly gaming controls:
+ * Target (show/hide/save MOVE &amp; JUMP markers), Start/Pause/Resume, Stop, Move, Jump,
+ * elapsed &amp; remaining session timers, and Minimize/Expand.
+ * Contains no Emergency Stop, Random Bounce, Keep Awake, or mouse cursor controls.
  */
 public final class DesktopFloatingController extends JFrame {
 
@@ -39,13 +39,13 @@ public final class DesktopFloatingController extends JFrame {
 
         void onStopGamer();
 
-        void onToggleBounceMode();
+        void onToggleTargets();
 
-        void onEmergencyStop();
+        void onTriggerMove();
 
-        void onOpenDashboard();
+        void onTriggerJump();
 
-        void onHideFloating();
+        void onToggleMinimized();
     }
 
     private final DesktopConfigStore configStore;
@@ -54,16 +54,16 @@ public final class DesktopFloatingController extends JFrame {
 
     private final StatusDotPanel statusDot;
     private final JLabel lblStatusBadge;
-    private final JLabel lblModeBadge;
+    private final JButton btnMinExpand = SwingUiKit.makeCompactButton("Min", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+    private final JPanel bodyContainer = new JPanel(new BorderLayout(0, 6));
     private final JLabel lblRunningTimer;
     private final JLabel lblSessionRemaining;
     private final JLabel lblNextAction;
     private final JButton btnStartPause;
     private final JButton btnStopGamer;
-    private final JButton btnBounceToggle;
-    private final JButton btnEmergencyStop;
-    private final JButton btnDashboard;
-    private final JButton btnHide;
+    private final JButton btnTargetSetup;
+    private final JButton btnMove;
+    private final JButton btnJump;
 
     private Point dragOffset;
     private boolean running;
@@ -72,7 +72,7 @@ public final class DesktopFloatingController extends JFrame {
         this.configStore = configStore;
         this.actions = actions;
 
-        setTitle("FloatControl Gamer Pill");
+        setTitle("FloatControl Gamer Panel");
         setUndecorated(true);
         setAlwaysOnTop(true);
         setFocusableWindowState(false);
@@ -98,24 +98,36 @@ public final class DesktopFloatingController extends JFrame {
         JLabel lblTitle = new JLabel("FloatControl");
         lblTitle.setForeground(ThemePalette.TEXT_PRIMARY);
         lblTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        JLabel lblModeBadge = new JLabel("GAMER");
+        lblModeBadge.setForeground(ThemePalette.ACCENT_PRIMARY);
+        lblModeBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
         lblStatusBadge = new JLabel("STOPPED");
         lblStatusBadge.setForeground(ThemePalette.TEXT_SECONDARY);
         lblStatusBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
-        lblModeBadge = new JLabel("BOUNCE");
-        lblModeBadge.setForeground(ThemePalette.ACCENT_PRIMARY);
-        lblModeBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
         leftHeader.add(statusDot);
         leftHeader.add(lblTitle);
-        leftHeader.add(lblStatusBadge);
         leftHeader.add(lblModeBadge);
+        leftHeader.add(lblStatusBadge);
 
+        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        rightHeader.setOpaque(false);
+        btnMinExpand.addActionListener(e -> {
+            if (actions != null) {
+                actions.onToggleMinimized();
+            }
+        });
         JLabel lblGrip = new JLabel(":::");
         lblGrip.setForeground(ThemePalette.TEXT_MUTED);
         lblGrip.setFont(new Font(Font.MONOSPACED, Font.BOLD, 11));
-        header.add(leftHeader, BorderLayout.WEST);
-        header.add(lblGrip, BorderLayout.EAST);
+        rightHeader.add(btnMinExpand);
+        rightHeader.add(lblGrip);
 
-        // Three-column timer readout
+        header.add(leftHeader, BorderLayout.WEST);
+        header.add(rightHeader, BorderLayout.EAST);
+
+        // Collapsible Gamer Body (Timers + Controls)
+        bodyContainer.setOpaque(false);
+
         JPanel timerBox = new JPanel(new GridLayout(1, 3, 10, 0));
         timerBox.setBackground(ThemePalette.BG_ELEVATED);
         timerBox.setBorder(BorderFactory.createCompoundBorder(
@@ -160,17 +172,15 @@ public final class DesktopFloatingController extends JFrame {
         timerBox.add(sessCol);
         timerBox.add(nextCol);
 
-        // Gamer controls row
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         controls.setOpaque(false);
-        btnStartPause = makePillButton("Start", ThemePalette.ACCENT_PRIMARY, ThemePalette.TEXT_PRIMARY);
-        btnStopGamer = makePillButton("Stop", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
-        btnBounceToggle = makePillButton("Bounce", ThemePalette.BG_ELEVATED, ThemePalette.ACCENT_PRIMARY);
-        btnEmergencyStop = makePillButton("E-STOP", ThemePalette.ACCENT_RED_BG, ThemePalette.ACCENT_RED);
-        btnDashboard = makePillButton("Dash", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
-        btnHide = makePillButton("Hide", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_SECONDARY);
+        btnStartPause = SwingUiKit.makeCompactButton("Start", ThemePalette.ACCENT_PRIMARY, ThemePalette.TEXT_PRIMARY);
+        btnStopGamer = SwingUiKit.makeCompactButton("Stop", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+        btnTargetSetup = SwingUiKit.makeCompactButton("Target", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+        btnMove = SwingUiKit.makeCompactButton("Move", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+        btnJump = SwingUiKit.makeCompactButton("Jump", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
 
-        // Start/Resume trigger immediately; Pause/Stop/Bounce/E-STOP/Dash/Hide require 5s continuous hold.
+        // Start & Resume trigger immediately; Pause, Stop, Target, Move & Jump require 5s continuous hold.
         holdHelper.attach(btnStartPause, true, () -> running, () -> {
             if (actions != null) {
                 actions.onToggleStartPause();
@@ -181,37 +191,33 @@ public final class DesktopFloatingController extends JFrame {
                 actions.onStopGamer();
             }
         });
-        holdHelper.attach(btnBounceToggle, true, () -> true, () -> {
+        holdHelper.attach(btnTargetSetup, true, () -> true, () -> {
             if (actions != null) {
-                actions.onToggleBounceMode();
+                actions.onToggleTargets();
             }
         });
-        holdHelper.attach(btnEmergencyStop, true, () -> true, () -> {
+        holdHelper.attach(btnMove, true, () -> true, () -> {
             if (actions != null) {
-                actions.onEmergencyStop();
+                actions.onTriggerMove();
             }
         });
-        holdHelper.attach(btnDashboard, true, () -> true, () -> {
+        holdHelper.attach(btnJump, true, () -> true, () -> {
             if (actions != null) {
-                actions.onOpenDashboard();
-            }
-        });
-        holdHelper.attach(btnHide, true, () -> true, () -> {
-            if (actions != null) {
-                actions.onHideFloating();
+                actions.onTriggerJump();
             }
         });
 
         controls.add(btnStartPause);
         controls.add(btnStopGamer);
-        controls.add(btnBounceToggle);
-        controls.add(btnEmergencyStop);
-        controls.add(btnDashboard);
-        controls.add(btnHide);
+        controls.add(btnTargetSetup);
+        controls.add(btnMove);
+        controls.add(btnJump);
+
+        bodyContainer.add(timerBox, BorderLayout.NORTH);
+        bodyContainer.add(controls, BorderLayout.SOUTH);
 
         root.add(header, BorderLayout.NORTH);
-        root.add(timerBox, BorderLayout.CENTER);
-        root.add(controls, BorderLayout.SOUTH);
+        root.add(bodyContainer, BorderLayout.CENTER);
         setContentPane(root);
         pack();
 
@@ -228,20 +234,27 @@ public final class DesktopFloatingController extends JFrame {
         attachDragSupport(timerBox);
     }
 
-    public void updateState(AutomationTimerCalculator.StatusSnapshot snapshot, int configuredMode) {
+    public void updateState(AutomationTimerCalculator.StatusSnapshot snapshot) {
         boolean paused = snapshot != null && snapshot.paused;
         this.running = snapshot != null && snapshot.running;
-        int displayMode = (this.running || paused) ? snapshot.activeMode : configuredMode;
-        if (displayMode == FloatControlConfig.MODE_KEEP_AWAKE) {
-            lblModeBadge.setText("AWAKE");
-            if (!holdHelper.isHolding(btnBounceToggle)) {
-                btnBounceToggle.setText("Bounce:OFF");
+        boolean minimized = configStore.getConfig().gamerPanelMinimized;
+        boolean targetsVisible = configStore.isGamerTargetsVisible();
+
+        bodyContainer.setVisible(!minimized);
+        btnMinExpand.setText(minimized ? "Exp" : "Min");
+
+        if (targetsVisible) {
+            if (!holdHelper.isHolding(btnTargetSetup)) {
+                btnTargetSetup.setText("Save Target");
             }
+            btnTargetSetup.setBackground(ThemePalette.ACCENT_GREEN_BG);
+            btnTargetSetup.setForeground(ThemePalette.ACCENT_GREEN);
         } else {
-            lblModeBadge.setText("BOUNCE");
-            if (!holdHelper.isHolding(btnBounceToggle)) {
-                btnBounceToggle.setText("Bounce:ON");
+            if (!holdHelper.isHolding(btnTargetSetup)) {
+                btnTargetSetup.setText("Target");
             }
+            btnTargetSetup.setBackground(ThemePalette.BG_ELEVATED);
+            btnTargetSetup.setForeground(ThemePalette.TEXT_PRIMARY);
         }
 
         if (this.running) {
@@ -305,6 +318,7 @@ public final class DesktopFloatingController extends JFrame {
             lblNextAction.setText("STOPPED");
             lblNextAction.setForeground(ThemePalette.TEXT_MUTED);
         }
+        pack();
     }
 
     @Override
@@ -347,10 +361,6 @@ public final class DesktopFloatingController extends JFrame {
                 }
             }
         });
-    }
-
-    private static JButton makePillButton(String text, Color bg, Color fg) {
-        return SwingUiKit.makeCompactButton(text, bg, fg);
     }
 
     private static final class StatusDotPanel extends JPanel {

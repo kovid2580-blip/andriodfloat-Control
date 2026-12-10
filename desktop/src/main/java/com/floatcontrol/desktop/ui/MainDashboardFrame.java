@@ -6,7 +6,6 @@ import com.floatcontrol.desktop.modes.DesktopGamerModeController;
 import com.floatcontrol.desktop.modes.DesktopModeManager;
 import com.floatcontrol.desktop.security.DesktopConfigStore;
 import com.floatcontrol.desktop.security.WindowsPinManager;
-import com.floatcontrol.desktop.windows.WindowsDisplayMonitor;
 import com.floatcontrol.desktop.windows.WindowsPlatformInfo;
 import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.diagnostics.FramePerformanceTracker;
@@ -16,21 +15,16 @@ import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionState;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
 import com.floatcontrol.shared.timers.SessionTimerLogic;
-import com.floatcontrol.shared.validation.InputValidator;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.GridLayout;
-import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
@@ -46,7 +40,6 @@ import java.util.Locale;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -56,9 +49,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
-import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
-import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
@@ -66,14 +57,13 @@ import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
 import javax.swing.Timer;
-import javax.swing.UIManager;
 
 /**
- * Main Windows desktop dashboard for FloatControl: Overview, Movement & Automation,
- * Input & Frame Diagnostics, Security & Privacy Dashboard, Settings & About,
- * PIN gate, and always-accessible Emergency Stop.
+ * Independent Windows Gamer Mode Dashboard:
+ * Move &amp; Jump automation (60s cycle), Start/Pause/Resume/Stop, Session Duration (Unlimited default),
+ * Input Diagnostics &amp; Frame Diagnostics, Security &amp; Privacy Dashboard, PIN gate, and Emergency Stop.
+ * Contains zero Random Bounce or Keep Awake modes/settings.
  */
 public final class MainDashboardFrame extends JFrame {
 
@@ -81,6 +71,12 @@ public final class MainDashboardFrame extends JFrame {
         void onBackToModeSelector();
 
         void onShowFloatingController();
+
+        void onHideFloatingController();
+
+        void onToggleTargets();
+
+        void onTargetsUpdated();
 
         void onEmergencyStopAll();
 
@@ -131,33 +127,24 @@ public final class MainDashboardFrame extends JFrame {
     private final JLabel lblOverviewRunning = new JLabel("00:00:00");
     private final JLabel lblOverviewSessionTimer = new JLabel("Unlimited Session");
     private final JLabel lblOverviewNext = new JLabel("STOPPED");
-    private final JLabel lblOverviewMonitor = new JLabel();
     private final JLabel lblSessionNotice = new JLabel(" ");
-    private final JButton btnOverviewStartStop = makePrimaryButton("Start Automation");
-    private final JButton btnOverviewStop = makeSecondaryButton("Stop");
+    private final JButton btnOverviewStartStop = SwingUiKit.makePrimaryButton("Start Automation");
+    private final JButton btnOverviewStop = SwingUiKit.makeSecondaryButton("Stop");
 
-    private final JRadioButton rbBounceMode = new JRadioButton("Mode 3: Random Bounce Movement");
-    private final JRadioButton rbKeepAwakeMode = new JRadioButton("Mode 2: Keep-Awake Micro-Cursor (30s)");
+    private final JSpinner spMoveX = new JSpinner(new SpinnerNumberModel(400, -8192, 8192, 10));
+    private final JSpinner spMoveY = new JSpinner(new SpinnerNumberModel(650, -8192, 8192, 10));
+    private final JSpinner spJumpX = new JSpinner(new SpinnerNumberModel(1100, -8192, 8192, 10));
+    private final JSpinner spJumpY = new JSpinner(new SpinnerNumberModel(650, -8192, 8192, 10));
     private final JComboBox<String> cbSessionDuration = new JComboBox<>(DURATION_LABELS);
     private final JTextField tfCustomMinutes = new JTextField(6);
-    private final JButton btnApplyCustomMinutes = makePrimaryButton("Apply");
+    private final JButton btnApplyCustomMinutes = SwingUiKit.makePrimaryButton("Apply");
     private final JLabel lblSelectedDuration = new JLabel("Selected: Unlimited Session");
     private final JLabel lblCustomDurationError = new JLabel(" ");
     private final JPanel customDurationPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-    private final JSlider slSpeed = new JSlider(80, 1600, 360);
-    private final JLabel lblSpeedVal = new JLabel();
-    private final JSlider slRandomness = new JSlider(0, 100, 35);
-    private final JLabel lblRandomnessVal = new JLabel();
-    private final JSlider slMargin = new JSlider(0, 200, 24);
-    private final JLabel lblMarginVal = new JLabel();
-    private final JCheckBox cbMultiMonitor = new JCheckBox("Use All Connected Monitors (Virtual Desktop)");
-    private final JCheckBox cbCustomStart = new JCheckBox("Start at Custom Coordinates (otherwise random)");
-    private final JSpinner spStartX = new JSpinner(new SpinnerNumberModel(200, -8192, 8192, 10));
-    private final JSpinner spStartY = new JSpinner(new SpinnerNumberModel(200, -8192, 8192, 10));
 
     private final JTextArea txtDiagnosticsSummary = new JTextArea(8, 40);
     private final FrameHistoryPanel frameHistoryPanel = new FrameHistoryPanel();
-    private final JButton btnToggleFrameDiag = makeSecondaryButton("Start Frame Monitor");
+    private final JButton btnToggleFrameDiag = SwingUiKit.makeSecondaryButton("Start Frame Monitor");
 
     private final JLabel lblSecPin = new JLabel();
     private final JLabel lblSecStorage = new JLabel();
@@ -167,12 +154,12 @@ public final class MainDashboardFrame extends JFrame {
     private final JLabel lblSecEmergency = new JLabel();
 
     private final JLabel lblSettingsPinStatus = new JLabel();
-    private final JButton btnTogglePin = makeSecondaryButton("Enable PIN");
-    private final JButton btnChangePin = makeSecondaryButton("Change PIN");
-    private final JButton btnLockNow = makeSecondaryButton("Lock Now");
+    private final JButton btnTogglePin = SwingUiKit.makeSecondaryButton("Enable PIN");
+    private final JButton btnChangePin = SwingUiKit.makeSecondaryButton("Change PIN");
+    private final JButton btnLockNow = SwingUiKit.makeSecondaryButton("Lock Now");
     private final JComboBox<String> cbTimeout = new JComboBox<>(TIMEOUT_LABELS);
     private final JCheckBox cbLowDistraction = new JCheckBox("Low-Distraction Mode (compact, quiet, suspends idle diagnostics)");
-    private final JCheckBox cbStartMinimized = new JCheckBox("Start Minimized to Tray / Floating Pill");
+    private final JCheckBox cbStartMinimized = new JCheckBox("Start Minimized to Tray");
     private final JCheckBox cbStartOnLogin = new JCheckBox("Launch Automatically on Windows Sign-In (HKCU Run)");
     private final JComboBox<String> cbShortcut = new JComboBox<>(SHORTCUT_OPTIONS);
 
@@ -201,7 +188,7 @@ public final class MainDashboardFrame extends JFrame {
         this.diagnosticsService = diagnosticsService;
         this.appCallbacks = appCallbacks;
 
-        applyDarkDefaults();
+        SwingUiKit.applyDarkDefaults();
         setTitle("FloatControl — Gamer Mode");
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
         setSize(860, 680);
@@ -218,11 +205,11 @@ public final class MainDashboardFrame extends JFrame {
         JTabbedPane tabs = new JTabbedPane();
         tabs.setBackground(ThemePalette.BG_SURFACE);
         tabs.setForeground(ThemePalette.TEXT_PRIMARY);
-        tabs.addTab("Overview", wrapScroll(buildOverviewTab()));
-        tabs.addTab("Movement & Automation", wrapScroll(buildMovementTab()));
-        tabs.addTab("Input & Performance", wrapScroll(buildDiagnosticsTab()));
-        tabs.addTab("Security & Privacy", wrapScroll(buildSecurityTab()));
-        tabs.addTab("Settings & About", wrapScroll(buildSettingsTab()));
+        tabs.addTab("Overview", SwingUiKit.wrapScroll(buildOverviewTab()));
+        tabs.addTab("Move, Jump & Timer", SwingUiKit.wrapScroll(buildGamerSetupTab()));
+        tabs.addTab("Input & Frame Diagnostics", SwingUiKit.wrapScroll(buildDiagnosticsTab()));
+        tabs.addTab("Security & Privacy", SwingUiKit.wrapScroll(buildSecurityTab()));
+        tabs.addTab("Settings & About", SwingUiKit.wrapScroll(buildSettingsTab()));
 
         gateContainer.setOpaque(false);
         gateContainer.add(buildPinGatePanel(), CARD_LOCKED);
@@ -287,7 +274,7 @@ public final class MainDashboardFrame extends JFrame {
         JLabel title = new JLabel("Gamer Mode");
         title.setForeground(ThemePalette.TEXT_PRIMARY);
         title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 19));
-        JLabel subtitle = new JLabel("Gaming automation, movement controls and session management · v"
+        JLabel subtitle = new JLabel("Move & Jump automation, Input & Frame Diagnostics, and session timer · v"
                 + FloatControlConfig.APP_VERSION);
         subtitle.setForeground(ThemePalette.TEXT_SECONDARY);
         subtitle.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
@@ -297,16 +284,8 @@ public final class MainDashboardFrame extends JFrame {
         left.add(btnBack);
         left.add(brand);
 
-        JButton btnEmergencyStop = new JButton("EMERGENCY STOP");
-        btnEmergencyStop.setFocusable(false);
-        btnEmergencyStop.setBackground(ThemePalette.ACCENT_RED_BG);
-        btnEmergencyStop.setForeground(ThemePalette.ACCENT_RED);
+        JButton btnEmergencyStop = SwingUiKit.makeDangerButton("EMERGENCY STOP");
         btnEmergencyStop.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
-        btnEmergencyStop.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemePalette.ACCENT_RED, 1),
-                BorderFactory.createEmptyBorder(8, 16, 8, 16)
-        ));
-        btnEmergencyStop.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         holdHelper.attach(btnEmergencyStop, false, () -> true, this::triggerEmergencyStop);
 
         header.add(left, BorderLayout.WEST);
@@ -319,28 +298,25 @@ public final class MainDashboardFrame extends JFrame {
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel statusCard = createCardPanel("Session & Live Timers");
-        JPanel grid = new JPanel(new GridLayout(6, 2, 10, 8));
+        JPanel statusCard = SwingUiKit.createCardPanel("Gamer Session & Live Timers");
+        JPanel grid = new JPanel(new GridLayout(5, 2, 10, 8));
         grid.setOpaque(false);
-        grid.add(makeMutedLabel("Automation State:"));
+        grid.add(SwingUiKit.makeMutedLabel("Automation State:"));
         grid.add(lblOverviewStatus);
-        grid.add(makeMutedLabel("Active / Selected Mode:"));
+        grid.add(SwingUiKit.makeMutedLabel("Operating Mode:"));
         grid.add(lblOverviewMode);
-        grid.add(makeMutedLabel("Session Running Timer:"));
+        grid.add(SwingUiKit.makeMutedLabel("Session Running Timer:"));
         lblOverviewRunning.setFont(new Font(Font.MONOSPACED, Font.BOLD, 15));
         lblOverviewRunning.setForeground(ThemePalette.TEXT_PRIMARY);
         grid.add(lblOverviewRunning);
-        grid.add(makeMutedLabel("Automation Duration / Remaining:"));
+        grid.add(SwingUiKit.makeMutedLabel("Automation Duration / Remaining:"));
         lblOverviewSessionTimer.setFont(new Font(Font.MONOSPACED, Font.BOLD, 14));
         lblOverviewSessionTimer.setForeground(ThemePalette.ACCENT_PRIMARY);
         grid.add(lblOverviewSessionTimer);
-        grid.add(makeMutedLabel("Next Action Countdown:"));
+        grid.add(SwingUiKit.makeMutedLabel("Next Action Countdown:"));
         lblOverviewNext.setFont(new Font(Font.MONOSPACED, Font.BOLD, 15));
         lblOverviewNext.setForeground(ThemePalette.TEXT_SECONDARY);
         grid.add(lblOverviewNext);
-        grid.add(makeMutedLabel("Connected Displays:"));
-        lblOverviewMonitor.setForeground(ThemePalette.TEXT_SECONDARY);
-        grid.add(lblOverviewMonitor);
 
         JPanel statusBody = new JPanel(new BorderLayout(0, 6));
         statusBody.setOpaque(false);
@@ -354,13 +330,19 @@ public final class MainDashboardFrame extends JFrame {
         actionRow.setOpaque(false);
         holdHelper.attach(btnOverviewStartStop, false, automationService::isRunning, this::toggleStartPause);
         holdHelper.attach(btnOverviewStop, false, () -> true, this::stopGamerOnly);
-        JButton btnShowFloating = makeSecondaryButton("Show Gamer Floating Panel");
+        JButton btnShowFloating = SwingUiKit.makeSecondaryButton("Show Gamer Floating Panel");
         btnShowFloating.addActionListener(e -> {
             if (appCallbacks != null) {
                 appCallbacks.onShowFloatingController();
             }
         });
-        JButton btnExitApp = makeSecondaryButton("Exit FloatControl");
+        JButton btnHideFloating = SwingUiKit.makeSecondaryButton("Hide Panel");
+        btnHideFloating.addActionListener(e -> {
+            if (appCallbacks != null) {
+                appCallbacks.onHideFloatingController();
+            }
+        });
+        JButton btnExitApp = SwingUiKit.makeSecondaryButton("Exit FloatControl");
         holdHelper.attach(btnExitApp, false, () -> true, () -> {
             if (appCallbacks != null) {
                 appCallbacks.onExitApplication();
@@ -369,14 +351,16 @@ public final class MainDashboardFrame extends JFrame {
         actionRow.add(btnOverviewStartStop);
         actionRow.add(btnOverviewStop);
         actionRow.add(btnShowFloating);
+        actionRow.add(btnHideFloating);
         actionRow.add(btnExitApp);
         statusCard.add(actionRow, BorderLayout.SOUTH);
 
-        JPanel noteCard = createCardPanel("About FloatControl");
-        JTextArea aboutText = makeReadOnlyNote(
-                FloatControlConfig.PRODUCT_DESCRIPTION
-                        + "\n\nWindows desktop uses permitted java.awt.Robot cursor control across your configured "
-                        + "monitor bounds. Emergency Stop is always accessible without PIN authentication."
+        JPanel noteCard = SwingUiKit.createCardPanel("About Gamer Mode");
+        JTextArea aboutText = SwingUiKit.makeReadOnlyNote(
+                "Gamer Mode automates Move (500ms swipe up 150px) -> 150ms delay -> Jump (left click) "
+                        + "every 60 seconds, with live elapsed & timed countdown tracking, Input Diagnostics, and Frame Diagnostics.\n\n"
+                        + "Unlimited Session Mode is the default and never expires automatically. "
+                        + "Emergency Stop halts both Gamer Mode and Mouse Floating Mode immediately without PIN authentication."
         );
         noteCard.add(aboutText, BorderLayout.CENTER);
 
@@ -385,89 +369,46 @@ public final class MainDashboardFrame extends JFrame {
         return panel;
     }
 
-    private JPanel buildMovementTab() {
+    private JPanel buildGamerSetupTab() {
         JPanel panel = new JPanel(new BorderLayout(0, 12));
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel modeCard = createCardPanel("Operating Mode");
-        JPanel modeList = new JPanel(new GridLayout(2, 1, 4, 6));
-        modeList.setOpaque(false);
-        ButtonGroup bg = new ButtonGroup();
-        styleRadio(rbBounceMode);
-        styleRadio(rbKeepAwakeMode);
-        bg.add(rbBounceMode);
-        bg.add(rbKeepAwakeMode);
-        rbBounceMode.addActionListener(e -> onModeSelectionChanged());
-        rbKeepAwakeMode.addActionListener(e -> onModeSelectionChanged());
-        modeList.add(rbBounceMode);
-        modeList.add(rbKeepAwakeMode);
-        modeCard.add(modeList, BorderLayout.CENTER);
+        JPanel targetCard = SwingUiKit.createCardPanel("Move & Jump Coordinates (60s Cycle)");
+        JPanel targetGrid = new JPanel(new GridLayout(3, 4, 8, 8));
+        targetGrid.setOpaque(false);
+        spMoveX.addChangeListener(e -> saveGamerTargetSpinners());
+        spMoveY.addChangeListener(e -> saveGamerTargetSpinners());
+        spJumpX.addChangeListener(e -> saveGamerTargetSpinners());
+        spJumpY.addChangeListener(e -> saveGamerTargetSpinners());
 
-        JPanel bounceCard = createCardPanel("Random Bounce Parameters");
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 4, 4, 4);
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        JButton btnTestMove = SwingUiKit.makeSecondaryButton("Move");
+        holdHelper.attach(btnTestMove, false, () -> true, () -> gamerController.triggerMoveNow());
+        JButton btnTestJump = SwingUiKit.makeSecondaryButton("Jump");
+        holdHelper.attach(btnTestJump, false, () -> true, () -> gamerController.triggerJumpNow());
+        JButton btnToggleTargets = SwingUiKit.makeSecondaryButton("Show / Save Targets");
+        btnToggleTargets.addActionListener(e -> {
+            pinManager.touchActivity();
+            if (appCallbacks != null) {
+                appCallbacks.onToggleTargets();
+            }
+        });
 
-        styleSlider(slSpeed);
-        styleSlider(slRandomness);
-        styleSlider(slMargin);
-        lblSpeedVal.setForeground(ThemePalette.TEXT_PRIMARY);
-        lblRandomnessVal.setForeground(ThemePalette.TEXT_PRIMARY);
-        lblMarginVal.setForeground(ThemePalette.TEXT_PRIMARY);
+        targetGrid.add(SwingUiKit.makeMutedLabel("Move X:"));
+        targetGrid.add(spMoveX);
+        targetGrid.add(SwingUiKit.makeMutedLabel("Move Y:"));
+        targetGrid.add(spMoveY);
+        targetGrid.add(SwingUiKit.makeMutedLabel("Jump X:"));
+        targetGrid.add(spJumpX);
+        targetGrid.add(SwingUiKit.makeMutedLabel("Jump Y:"));
+        targetGrid.add(spJumpY);
+        targetGrid.add(btnTestMove);
+        targetGrid.add(btnTestJump);
+        targetGrid.add(btnToggleTargets);
+        targetGrid.add(new JLabel());
+        targetCard.add(targetGrid, BorderLayout.CENTER);
 
-        slSpeed.addChangeListener(e -> applyBounceParameterChanges());
-        slRandomness.addChangeListener(e -> applyBounceParameterChanges());
-        slMargin.addChangeListener(e -> applyBounceParameterChanges());
-
-        gbc.gridy = 0; gbc.gridx = 0; gbc.weightx = 0.25;
-        form.add(makeMutedLabel("Movement Speed (px/s):"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.6;
-        form.add(slSpeed, gbc);
-        gbc.gridx = 2; gbc.weightx = 0.15;
-        form.add(lblSpeedVal, gbc);
-
-        gbc.gridy = 1; gbc.gridx = 0; gbc.weightx = 0.25;
-        form.add(makeMutedLabel("Collision Randomness:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.6;
-        form.add(slRandomness, gbc);
-        gbc.gridx = 2; gbc.weightx = 0.15;
-        form.add(lblRandomnessVal, gbc);
-
-        gbc.gridy = 2; gbc.gridx = 0; gbc.weightx = 0.25;
-        form.add(makeMutedLabel("Safe Boundary Margin (px):"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.6;
-        form.add(slMargin, gbc);
-        gbc.gridx = 2; gbc.weightx = 0.15;
-        form.add(lblMarginVal, gbc);
-
-        styleCheckBox(cbMultiMonitor);
-        cbMultiMonitor.addActionListener(e -> applyBounceParameterChanges());
-        gbc.gridy = 3; gbc.gridx = 0; gbc.gridwidth = 3;
-        form.add(cbMultiMonitor, gbc);
-
-        styleCheckBox(cbCustomStart);
-        cbCustomStart.addActionListener(e -> applyCustomStartChanges());
-        gbc.gridy = 4; gbc.gridx = 0; gbc.gridwidth = 3;
-        form.add(cbCustomStart, gbc);
-
-        JPanel startRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        startRow.setOpaque(false);
-        startRow.add(makeMutedLabel("Start X:"));
-        startRow.add(spStartX);
-        startRow.add(makeMutedLabel("Start Y:"));
-        startRow.add(spStartY);
-        spStartX.addChangeListener(e -> applyCustomStartChanges());
-        spStartY.addChangeListener(e -> applyCustomStartChanges());
-        gbc.gridy = 5; gbc.gridx = 0; gbc.gridwidth = 3;
-        form.add(startRow, gbc);
-
-        bounceCard.add(form, BorderLayout.CENTER);
-
-        JPanel durationCard = createCardPanel("Automation Duration (Unlimited Default)");
+        JPanel durationCard = SwingUiKit.createCardPanel("Automation Duration (Unlimited Default)");
         JPanel durationBody = new JPanel(new GridLayout(3, 1, 4, 6));
         durationBody.setOpaque(false);
         lblSelectedDuration.setForeground(ThemePalette.TEXT_PRIMARY);
@@ -475,12 +416,12 @@ public final class MainDashboardFrame extends JFrame {
 
         JPanel presetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         presetRow.setOpaque(false);
-        presetRow.add(makeMutedLabel("Duration:"));
+        presetRow.add(SwingUiKit.makeMutedLabel("Duration:"));
         cbSessionDuration.addActionListener(e -> onDurationPresetChanged());
         presetRow.add(cbSessionDuration);
 
         customDurationPanel.setOpaque(false);
-        customDurationPanel.add(makeMutedLabel("Minutes (1-1440):"));
+        customDurationPanel.add(SwingUiKit.makeMutedLabel("Minutes (1-1440):"));
         tfCustomMinutes.setBackground(ThemePalette.BG_ELEVATED);
         tfCustomMinutes.setForeground(ThemePalette.TEXT_PRIMARY);
         tfCustomMinutes.setCaretColor(ThemePalette.TEXT_PRIMARY);
@@ -496,13 +437,8 @@ public final class MainDashboardFrame extends JFrame {
         durationBody.add(customDurationPanel);
         durationCard.add(durationBody, BorderLayout.CENTER);
 
-        JPanel topStack = new JPanel(new BorderLayout(0, 12));
-        topStack.setOpaque(false);
-        topStack.add(modeCard, BorderLayout.NORTH);
-        topStack.add(durationCard, BorderLayout.SOUTH);
-
-        panel.add(topStack, BorderLayout.NORTH);
-        panel.add(bounceCard, BorderLayout.CENTER);
+        panel.add(targetCard, BorderLayout.NORTH);
+        panel.add(durationCard, BorderLayout.CENTER);
         return panel;
     }
 
@@ -511,13 +447,13 @@ public final class MainDashboardFrame extends JFrame {
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel padCard = createCardPanel("Interactive Mouse & Input Test Pad");
+        JPanel padCard = SwingUiKit.createCardPanel("Input Diagnostics Test Pad (Gamer Mode)");
         JPanel testPad = new JPanel(new BorderLayout());
         testPad.setBackground(ThemePalette.BG_ELEVATED);
         testPad.setPreferredSize(new Dimension(400, 140));
         testPad.setBorder(BorderFactory.createLineBorder(ThemePalette.ACCENT_PRIMARY, 1));
         JLabel lblPad = new JLabel(
-                "Move or drag your mouse inside this pad to measure real speed, event Hz, consistency & app dispatch delay",
+                "Move or drag pointer inside this pad to measure speed, event rate, consistency & app dispatch delay",
                 SwingConstants.CENTER
         );
         lblPad.setForeground(ThemePalette.TEXT_SECONDARY);
@@ -548,7 +484,7 @@ public final class MainDashboardFrame extends JFrame {
         });
         padCard.add(testPad, BorderLayout.CENTER);
 
-        JPanel metricsCard = createCardPanel("Responsiveness & UI Frame-Time Metrics");
+        JPanel metricsCard = SwingUiKit.createCardPanel("Input & Frame Diagnostics");
         txtDiagnosticsSummary.setEditable(false);
         txtDiagnosticsSummary.setBackground(ThemePalette.BG_ELEVATED);
         txtDiagnosticsSummary.setForeground(ThemePalette.TEXT_PRIMARY);
@@ -564,12 +500,12 @@ public final class MainDashboardFrame extends JFrame {
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         btnRow.setOpaque(false);
         btnToggleFrameDiag.addActionListener(e -> toggleFrameMonitor());
-        JButton btnResetDiag = makeSecondaryButton("Reset Counters");
+        JButton btnResetDiag = SwingUiKit.makeSecondaryButton("Reset Metrics");
         btnResetDiag.addActionListener(e -> {
             diagnosticsService.reset();
             refreshDiagnosticsDisplay();
         });
-        JButton btnExport = makePrimaryButton("Save Local Report");
+        JButton btnExport = SwingUiKit.makePrimaryButton("Save Local Report");
         btnExport.addActionListener(e -> exportDiagnosticsReport());
         btnRow.add(btnToggleFrameDiag);
         btnRow.add(btnResetDiag);
@@ -587,33 +523,39 @@ public final class MainDashboardFrame extends JFrame {
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel secCard = createCardPanel("Security & Privacy Dashboard");
+        JPanel secCard = SwingUiKit.createCardPanel("Security & Privacy Dashboard");
         JPanel grid = new JPanel(new GridLayout(6, 2, 10, 10));
         grid.setOpaque(false);
-        grid.add(makeMutedLabel("PIN Protection:"));
+        grid.add(SwingUiKit.makeMutedLabel("PIN Protection:"));
         grid.add(lblSecPin);
-        grid.add(makeMutedLabel("Local Protected Storage:"));
+        grid.add(SwingUiKit.makeMutedLabel("Local Protected Storage:"));
         grid.add(lblSecStorage);
-        grid.add(makeMutedLabel("Network Access:"));
+        grid.add(SwingUiKit.makeMutedLabel("Network Access:"));
         grid.add(lblSecNetwork);
-        grid.add(makeMutedLabel("Managed-Device Compatibility:"));
+        grid.add(SwingUiKit.makeMutedLabel("Managed-Device Compatibility:"));
         grid.add(lblSecAdmin);
-        grid.add(makeMutedLabel("Active Automation Session:"));
+        grid.add(SwingUiKit.makeMutedLabel("Active Automation Session:"));
         grid.add(lblSecSession);
-        grid.add(makeMutedLabel("Emergency Stop Readiness:"));
+        grid.add(SwingUiKit.makeMutedLabel("Emergency Stop Readiness:"));
         grid.add(lblSecEmergency);
         secCard.add(grid, BorderLayout.CENTER);
 
-        JPanel privacyCard = createCardPanel("Privacy & Local Data Control");
-        JTextArea note = makeReadOnlyNote(
+        JButton btnSecEmergency = SwingUiKit.makeDangerButton("EMERGENCY STOP ALL MODES");
+        holdHelper.attach(btnSecEmergency, false, () -> true, this::triggerEmergencyStop);
+        JPanel secBtnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
+        secBtnRow.setOpaque(false);
+        secBtnRow.add(btnSecEmergency);
+        secCard.add(secBtnRow, BorderLayout.SOUTH);
+
+        JPanel privacyCard = SwingUiKit.createCardPanel("Privacy & Local Data Control");
+        JTextArea note = SwingUiKit.makeReadOnlyNote(
                 "• All settings and diagnostic reports remain strictly local in "
                         + WindowsPlatformInfo.getAppDataDirectory() + ".\n"
                         + "• Zero telemetry, analytics, ads, cloud sync, or network sockets.\n"
                         + "• PIN hashes use 16-byte random salt + PBKDF2WithHmacSHA256 (100k iterations) "
-                        + "wrapped with Windows DPAPI (CurrentUser scope). No plaintext PINs or hidden backdoors.\n"
-                        + "• No admin privileges, no drivers, no Windows Defender/EDR tampering, no global keylogger hooks."
+                        + "wrapped with Windows DPAPI (CurrentUser scope). No plaintext PINs or hidden backdoors."
         );
-        JButton btnClearData = makeDangerButton("Clear All Local Data");
+        JButton btnClearData = SwingUiKit.makeDangerButton("Clear All Local Data");
         holdHelper.attach(btnClearData, false, () -> true, this::clearAllLocalData);
         JPanel btnWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
         btnWrap.setOpaque(false);
@@ -631,7 +573,7 @@ public final class MainDashboardFrame extends JFrame {
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel pinCard = createCardPanel("PIN Protection");
+        JPanel pinCard = SwingUiKit.createCardPanel("PIN Protection");
         JPanel pinTop = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         pinTop.setOpaque(false);
         lblSettingsPinStatus.setForeground(ThemePalette.TEXT_PRIMARY);
@@ -649,7 +591,7 @@ public final class MainDashboardFrame extends JFrame {
 
         JPanel timeoutRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         timeoutRow.setOpaque(false);
-        timeoutRow.add(makeMutedLabel("Inactivity Lock Timeout:"));
+        timeoutRow.add(SwingUiKit.makeMutedLabel("Inactivity Lock Timeout:"));
         cbTimeout.addActionListener(e -> {
             if (syncingControls) {
                 return;
@@ -662,10 +604,14 @@ public final class MainDashboardFrame extends JFrame {
             }
         });
         timeoutRow.add(cbTimeout);
-        pinCard.add(pinTop, BorderLayout.NORTH);
-        pinCard.add(timeoutRow, BorderLayout.CENTER);
 
-        JPanel appCard = createCardPanel("Appearance, Low-Distraction Mode & Startup");
+        JPanel pinBody = new JPanel(new GridLayout(2, 1, 0, 4));
+        pinBody.setOpaque(false);
+        pinBody.add(pinTop);
+        pinBody.add(timeoutRow);
+        pinCard.add(pinBody, BorderLayout.CENTER);
+
+        JPanel appCard = SwingUiKit.createCardPanel("Appearance, Low-Distraction Mode & Startup");
         JPanel appList = new JPanel(new GridLayout(4, 1, 4, 6));
         appList.setOpaque(false);
         styleCheckBox(cbLowDistraction);
@@ -680,7 +626,6 @@ public final class MainDashboardFrame extends JFrame {
             if (cbLowDistraction.isSelected()) {
                 stopFrameMonitor();
             }
-            applyBounceParameterChanges();
         });
         cbStartMinimized.addActionListener(e -> {
             if (syncingControls) {
@@ -693,7 +638,7 @@ public final class MainDashboardFrame extends JFrame {
 
         JPanel shortcutRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         shortcutRow.setOpaque(false);
-        shortcutRow.add(makeMutedLabel("In-Window Emergency Stop Shortcut:"));
+        shortcutRow.add(SwingUiKit.makeMutedLabel("In-Window Emergency Stop Shortcut:"));
         cbShortcut.addActionListener(e -> {
             if (syncingControls) {
                 return;
@@ -712,11 +657,9 @@ public final class MainDashboardFrame extends JFrame {
         appList.add(shortcutRow);
         appCard.add(appList, BorderLayout.CENTER);
 
-        JPanel aboutCard = createCardPanel("Platform Limitations & Recovery");
-        aboutCard.add(makeReadOnlyNote(
-                "• Emergency Stop shortcuts operate inside FloatControl windows, the always-on-top Floating "
-                        + "Controller, and the System Tray menu (FloatControl avoids global keyboard hooks to stay "
-                        + "compatible with company-managed EDR policies).\n"
+        JPanel aboutCard = SwingUiKit.createCardPanel("Platform Notes & Recovery");
+        aboutCard.add(SwingUiKit.makeReadOnlyNote(
+                "• Emergency Stop shortcuts operate inside FloatControl windows and the System Tray menu.\n"
                         + "• Forgotten PIN recovery (zero backdoor): close FloatControl and delete "
                         + pinManager.getSecurityFilePath() + ", then restart and set a new PIN."
         ), BorderLayout.CENTER);
@@ -731,35 +674,32 @@ public final class MainDashboardFrame extends JFrame {
     }
 
     private JPanel buildPinGatePanel() {
-        JPanel outer = new JPanel(new GridBagLayout());
+        JPanel outer = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 50));
         outer.setOpaque(false);
 
-        JPanel card = createCardPanel("Protected Settings Locked");
-        card.setPreferredSize(new Dimension(440, 230));
+        JPanel card = SwingUiKit.createCardPanel("Protected Settings Locked");
+        card.setPreferredSize(new Dimension(420, 220));
         JPanel body = new JPanel(new GridLayout(4, 1, 6, 8));
         body.setOpaque(false);
-        JLabel info = new JLabel(
-                "<html>Enter your 4–8 digit PIN to access settings and controls. "
-                        + "<b>Emergency Stop remains active above without PIN.</b></html>"
-        );
-        info.setForeground(ThemePalette.TEXT_SECONDARY);
+
+        JLabel info = SwingUiKit.makeMutedLabel("Enter PIN to unlock settings. Emergency Stop remains accessible above.");
         pfUnlockPin.setBackground(ThemePalette.BG_ELEVATED);
         pfUnlockPin.setForeground(ThemePalette.TEXT_PRIMARY);
         pfUnlockPin.setCaretColor(ThemePalette.TEXT_PRIMARY);
         pfUnlockPin.addActionListener(e -> attemptUnlock());
+
         lblPinGateError.setForeground(ThemePalette.ACCENT_RED);
+        lblPinGateError.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         btns.setOpaque(false);
-        JButton btnUnlock = makePrimaryButton("Unlock");
+        JButton btnUnlock = SwingUiKit.makePrimaryButton("Unlock");
         btnUnlock.addActionListener(e -> attemptUnlock());
-        JButton btnForgot = makeSecondaryButton("Forgot PIN?");
+        JButton btnForgot = SwingUiKit.makeSecondaryButton("Forgot PIN?");
         btnForgot.addActionListener(e -> JOptionPane.showMessageDialog(
                 this,
-                "FloatControl stores no plaintext PINs and contains no recovery backdoor.\n\n"
-                        + "To reset a forgotten PIN, close FloatControl, delete:\n"
-                        + pinManager.getSecurityFilePath() + "\n"
-                        + "and restart FloatControl.",
+                "FloatControl never stores plaintext PINs and has no backdoor.\n"
+                        + "Close FloatControl and delete:\n" + pinManager.getSecurityFilePath(),
                 "PIN Recovery Process",
                 JOptionPane.INFORMATION_MESSAGE
         ));
@@ -779,21 +719,10 @@ public final class MainDashboardFrame extends JFrame {
         syncingControls = true;
         try {
             FloatControlConfig cfg = configStore.getConfig();
-            if (cfg.selectedMode == FloatControlConfig.MODE_KEEP_AWAKE) {
-                rbKeepAwakeMode.setSelected(true);
-            } else {
-                rbBounceMode.setSelected(true);
-            }
-            slSpeed.setValue(Math.round(cfg.bounceSpeedPx));
-            slRandomness.setValue(Math.round(cfg.bounceRandomness * 100f));
-            slMargin.setValue(Math.round(cfg.bounceMarginPx));
-            lblSpeedVal.setText(Math.round(cfg.bounceSpeedPx) + " px/s");
-            lblRandomnessVal.setText(Math.round(cfg.bounceRandomness * 100f) + "%");
-            lblMarginVal.setText(Math.round(cfg.bounceMarginPx) + " px");
-            cbMultiMonitor.setSelected(cfg.multiMonitorEnabled);
-            cbCustomStart.setSelected(configStore.isUseCustomStartPosition());
-            spStartX.setValue(Math.round(configStore.getCustomStartX()));
-            spStartY.setValue(Math.round(configStore.getCustomStartY()));
+            spMoveX.setValue(Math.round(cfg.gamerMoveX));
+            spMoveY.setValue(Math.round(cfg.gamerMoveY));
+            spJumpX.setValue(Math.round(cfg.gamerJumpX));
+            spJumpY.setValue(Math.round(cfg.gamerJumpY));
             cbLowDistraction.setSelected(cfg.lowDistractionMode);
             cbStartMinimized.setSelected(cfg.startMinimized);
             cbStartOnLogin.setSelected(cfg.startOnLogin);
@@ -818,13 +747,38 @@ public final class MainDashboardFrame extends JFrame {
             }
             cbSessionDuration.setSelectedIndex(durIdx);
             customDurationPanel.setVisible(stc.preset == SessionDuration.Preset.CUSTOM);
-            if (stc.customMinutes > 0) {
-                tfCustomMinutes.setText(Integer.toString(stc.customMinutes));
-            } else {
-                tfCustomMinutes.setText("");
-            }
+            tfCustomMinutes.setText(stc.customMinutes > 0 ? Integer.toString(stc.customMinutes) : "");
             lblCustomDurationError.setText(" ");
             lblSelectedDuration.setText("Selected: " + configStore.getSessionDuration().getDisplayLabel());
+        } finally {
+            syncingControls = false;
+        }
+    }
+
+    private void saveGamerTargetSpinners() {
+        if (syncingControls) {
+            return;
+        }
+        pinManager.touchActivity();
+        configStore.setGamerTargets(
+                ((Number) spMoveX.getValue()).floatValue(),
+                ((Number) spMoveY.getValue()).floatValue(),
+                ((Number) spJumpX.getValue()).floatValue(),
+                ((Number) spJumpY.getValue()).floatValue()
+        );
+        if (appCallbacks != null) {
+            appCallbacks.onTargetsUpdated();
+        }
+    }
+
+    public void syncTargetSpinnersFromConfig() {
+        syncingControls = true;
+        try {
+            FloatControlConfig cfg = configStore.getConfig();
+            spMoveX.setValue(Math.round(cfg.gamerMoveX));
+            spMoveY.setValue(Math.round(cfg.gamerMoveY));
+            spJumpX.setValue(Math.round(cfg.gamerJumpX));
+            spJumpY.setValue(Math.round(cfg.gamerJumpY));
         } finally {
             syncingControls = false;
         }
@@ -843,12 +797,9 @@ public final class MainDashboardFrame extends JFrame {
         lblCustomDurationError.setText(" ");
         if (chosen == SessionDuration.Preset.CUSTOM) {
             customDurationPanel.setVisible(true);
-            SessionTimerConfig current = configStore.getConfig().sessionTimer;
-            if (current != null && SessionDuration.isValidCustomMinutes(current.customMinutes)) {
-                configStore.setSessionTimerConfig(
-                        new SessionTimerConfig(SessionDuration.Preset.CUSTOM, current.customMinutes)
-                );
-                tfCustomMinutes.setText(Integer.toString(current.customMinutes));
+            SessionTimerConfig existing = configStore.getConfig().sessionTimer;
+            if (existing != null && SessionDuration.isValidCustomMinutes(existing.customMinutes)) {
+                tfCustomMinutes.setText(Integer.toString(existing.customMinutes));
             }
         } else {
             customDurationPanel.setVisible(false);
@@ -866,9 +817,7 @@ public final class MainDashboardFrame extends JFrame {
             return;
         }
         lblCustomDurationError.setText(" ");
-        configStore.setSessionTimerConfig(
-                new SessionTimerConfig(SessionDuration.Preset.CUSTOM, parsed.getMinutes())
-        );
+        configStore.setSessionTimerConfig(new SessionTimerConfig(SessionDuration.Preset.CUSTOM, parsed.getMinutes()));
         lblSelectedDuration.setText("Selected: " + configStore.getSessionDuration().getDisplayLabel());
         refreshDynamicStatus();
     }
@@ -895,27 +844,6 @@ public final class MainDashboardFrame extends JFrame {
         refreshDynamicStatus();
     }
 
-    public void toggleBounceSubMode() {
-        if (!pinManager.isUnlocked(configStore.getConfig().pinLockTimeoutMs)) {
-            refreshPinGateVisibility();
-            return;
-        }
-        if (gamerController.isRunning() || gamerController.isPaused()) {
-            gamerController.stop("Gamer sub-mode switched");
-        }
-        FloatControlConfig cfg = configStore.getConfig();
-        int next = (cfg.selectedMode == FloatControlConfig.MODE_RANDOM_BOUNCE)
-                ? FloatControlConfig.MODE_KEEP_AWAKE
-                : FloatControlConfig.MODE_RANDOM_BOUNCE;
-        configStore.setSelectedMode(next);
-        syncControlsFromConfig();
-        refreshDynamicStatus();
-    }
-
-    public void toggleAutomation() {
-        toggleStartPause();
-    }
-
     public void triggerEmergencyStop() {
         stopFrameMonitor();
         lblSessionNotice.setText(" ");
@@ -931,10 +859,6 @@ public final class MainDashboardFrame extends JFrame {
         refreshPinGateVisibility();
         AutomationTimerCalculator.StatusSnapshot snap = gamerController.getStatusSnapshot();
         FloatControlConfig cfg = configStore.getConfig();
-        int mode = (snap.running || snap.paused) ? snap.activeMode : cfg.selectedMode;
-        String modeLabel = (mode == FloatControlConfig.MODE_KEEP_AWAKE)
-                ? "Keep-Awake Micro-Cursor"
-                : "Random Bounce Movement";
 
         if (snap.running) {
             if (!uiRefreshTimer.isRunning()) {
@@ -975,11 +899,10 @@ public final class MainDashboardFrame extends JFrame {
                 lblSessionNotice.setText(SessionTimerLogic.MSG_SESSION_EXPIRED);
             }
         }
-        lblOverviewMode.setText(modeLabel);
+        lblOverviewMode.setText("Gamer Mode (Move & Jump 60s Cycle)");
         lblOverviewMode.setForeground(ThemePalette.TEXT_PRIMARY);
         lblOverviewRunning.setText(snap.getFormattedRunningTime());
         lblOverviewNext.setText(snap.getFormattedNextAction());
-        lblOverviewMonitor.setText(WindowsDisplayMonitor.getMonitorSummary());
 
         boolean pinEnabled = pinManager.isPinEnabled();
         lblSecPin.setText(pinEnabled
@@ -1003,7 +926,7 @@ public final class MainDashboardFrame extends JFrame {
         lblSecAdmin.setForeground(elevated ? ThemePalette.ACCENT_AMBER : ThemePalette.ACCENT_GREEN);
 
         lblSecSession.setText(snap.running
-                ? "Active (" + modeLabel + ", " + snap.getFormattedRunningTime() + ")"
+                ? "Active (Gamer Mode, " + snap.getFormattedRunningTime() + ")"
                 : "Inactive");
         lblSecSession.setForeground(snap.running ? ThemePalette.ACCENT_GREEN : ThemePalette.TEXT_SECONDARY);
 
@@ -1110,59 +1033,6 @@ public final class MainDashboardFrame extends JFrame {
             Arrays.fill(pin, (char) 0);
             Arrays.fill(confirm, (char) 0);
         }
-    }
-
-    private void onModeSelectionChanged() {
-        if (syncingControls) {
-            return;
-        }
-        pinManager.touchActivity();
-        int selected = rbKeepAwakeMode.isSelected()
-                ? FloatControlConfig.MODE_KEEP_AWAKE
-                : FloatControlConfig.MODE_RANDOM_BOUNCE;
-        if (automationService.isRunning()) {
-            automationService.stop("Mode changed");
-        }
-        configStore.setSelectedMode(selected);
-        refreshDynamicStatus();
-    }
-
-    private void applyBounceParameterChanges() {
-        if (syncingControls) {
-            return;
-        }
-        pinManager.touchActivity();
-        float speed = InputValidator.clampSpeed(slSpeed.getValue());
-        float rnd = InputValidator.clampRandomness(slRandomness.getValue() / 100f);
-        float margin = InputValidator.clampMargin(slMargin.getValue());
-        lblSpeedVal.setText(Math.round(speed) + " px/s");
-        lblRandomnessVal.setText(Math.round(rnd * 100f) + "%");
-        lblMarginVal.setText(Math.round(margin) + " px");
-
-        FloatControlConfig cfg = configStore.getConfig();
-        cfg.bounceSpeedPx = speed;
-        cfg.bounceRandomness = rnd;
-        cfg.bounceMarginPx = margin;
-        cfg.multiMonitorEnabled = cbMultiMonitor.isSelected();
-        configStore.save();
-
-        automationService.updateLiveParameters(
-                speed,
-                rnd,
-                margin,
-                cfg.multiMonitorEnabled,
-                cfg.lowDistractionMode
-        );
-    }
-
-    private void applyCustomStartChanges() {
-        if (syncingControls) {
-            return;
-        }
-        pinManager.touchActivity();
-        float sx = ((Number) spStartX.getValue()).floatValue();
-        float sy = ((Number) spStartY.getValue()).floatValue();
-        configStore.setCustomStartPosition(cbCustomStart.isSelected(), sx, sy);
     }
 
     private void onStartOnLoginToggled() {
@@ -1301,91 +1171,10 @@ public final class MainDashboardFrame extends JFrame {
         });
     }
 
-    private static void applyDarkDefaults() {
-        UIManager.put("TabbedPane.background", ThemePalette.BG_SURFACE);
-        UIManager.put("TabbedPane.foreground", ThemePalette.TEXT_PRIMARY);
-        UIManager.put("TabbedPane.selected", ThemePalette.BG_ELEVATED);
-        UIManager.put("OptionPane.background", ThemePalette.BG_SURFACE);
-        UIManager.put("Panel.background", ThemePalette.BG_SCREEN);
-    }
-
-    private static JScrollPane wrapScroll(JPanel panel) {
-        JScrollPane scroll = new JScrollPane(panel);
-        scroll.setBorder(null);
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.getViewport().setBackground(ThemePalette.BG_SCREEN);
-        return scroll;
-    }
-
-    private static JPanel createCardPanel(String title) {
-        JPanel card = new JPanel(new BorderLayout(0, 8));
-        card.setBackground(ThemePalette.BG_SURFACE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
-                BorderFactory.createEmptyBorder(12, 14, 12, 14)
-        ));
-        JLabel lbl = new JLabel(title.toUpperCase(Locale.US));
-        lbl.setForeground(ThemePalette.TEXT_SECONDARY);
-        lbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
-        card.add(lbl, BorderLayout.NORTH);
-        return card;
-    }
-
-    private static JLabel makeMutedLabel(String text) {
-        JLabel l = new JLabel(text);
-        l.setForeground(ThemePalette.TEXT_SECONDARY);
-        l.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-        return l;
-    }
-
-    private static JTextArea makeReadOnlyNote(String text) {
-        JTextArea area = new JTextArea(text);
-        area.setEditable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setOpaque(false);
-        area.setForeground(ThemePalette.TEXT_SECONDARY);
-        area.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-        return area;
-    }
-
-    private static JButton makePrimaryButton(String text) {
-        JButton b = new JButton(text);
-        b.setFocusable(false);
-        b.setBackground(ThemePalette.ACCENT_PRIMARY);
-        b.setForeground(ThemePalette.TEXT_PRIMARY);
-        b.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        b.setBorder(BorderFactory.createEmptyBorder(7, 14, 7, 14));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
-    }
-
-    private static JButton makeSecondaryButton(String text) {
-        JButton b = new JButton(text);
-        b.setFocusable(false);
-        b.setBackground(ThemePalette.BG_ELEVATED);
-        b.setForeground(ThemePalette.TEXT_PRIMARY);
-        b.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        b.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemePalette.BORDER_SUBTLE, 1),
-                BorderFactory.createEmptyBorder(6, 12, 6, 12)
-        ));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
-    }
-
-    private static JButton makeDangerButton(String text) {
-        JButton b = new JButton(text);
-        b.setFocusable(false);
-        b.setBackground(ThemePalette.ACCENT_RED_BG);
-        b.setForeground(ThemePalette.ACCENT_RED);
-        b.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        b.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemePalette.ACCENT_RED, 1),
-                BorderFactory.createEmptyBorder(6, 12, 6, 12)
-        ));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
+    private static void styleCheckBox(JCheckBox cb) {
+        cb.setOpaque(false);
+        cb.setForeground(ThemePalette.TEXT_PRIMARY);
+        cb.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
     }
 
     @Override
@@ -1401,23 +1190,6 @@ public final class MainDashboardFrame extends JFrame {
         holdHelper.cancelAll();
         stopFrameMonitor();
         super.dispose();
-    }
-
-    private static void styleRadio(JRadioButton rb) {
-        rb.setOpaque(false);
-        rb.setForeground(ThemePalette.TEXT_PRIMARY);
-        rb.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
-    }
-
-    private static void styleCheckBox(JCheckBox cb) {
-        cb.setOpaque(false);
-        cb.setForeground(ThemePalette.TEXT_PRIMARY);
-        cb.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-    }
-
-    private static void styleSlider(JSlider s) {
-        s.setOpaque(false);
-        s.setForeground(ThemePalette.TEXT_SECONDARY);
     }
 
     private static final class FrameHistoryPanel extends JPanel {

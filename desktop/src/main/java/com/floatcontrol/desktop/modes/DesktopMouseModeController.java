@@ -4,20 +4,14 @@ import com.floatcontrol.desktop.security.DesktopConfigStore;
 import com.floatcontrol.desktop.windows.MouseAdapter;
 import com.floatcontrol.shared.modes.MouseFloatingConfig;
 import com.floatcontrol.shared.movement.MovementBounds;
-import com.floatcontrol.shared.movement.RandomBounceEngine;
 import com.floatcontrol.shared.timers.AutomationTimerCalculator;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionState;
 import com.floatcontrol.shared.timers.SessionTimerLogic;
 import com.floatcontrol.shared.timers.TimeSource;
 
-import java.security.SecureRandom;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Windows Mouse Floating Mode controller using existing {@link MouseAdapter} without
@@ -39,21 +33,14 @@ public final class DesktopMouseModeController {
     private final DesktopConfigStore configStore;
     private final BoundsResolver boundsResolver;
     private final DesktopModeManager modeManager;
-    private final TimeSource timeSource;
     private final SessionTimerLogic mouseSessionTimerLogic;
-    private final RandomBounceEngine autoMoveEngine = new RandomBounceEngine(new SecureRandom());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
-    private ScheduledExecutorService autoMoveExecutor;
-    private ScheduledFuture<?> autoMoveFuture;
-
     private boolean active;
-    private boolean autoMoveRunning;
     private int targetX = 320;
     private int targetY = 320;
     private String lastAction = "Inactive";
     private SessionState mouseSessionState = SessionState.idle(SessionDuration.unlimited());
-    private long lastTickMs;
 
     public DesktopMouseModeController(
             MouseAdapter mouseAdapter,
@@ -81,7 +68,6 @@ public final class DesktopMouseModeController {
         this.configStore = configStore;
         this.boundsResolver = boundsResolver;
         this.modeManager = modeManager;
-        this.timeSource = timeSource;
         this.mouseSessionTimerLogic = new SessionTimerLogic(timeSource);
     }
 
@@ -140,22 +126,8 @@ public final class DesktopMouseModeController {
         mouseSessionState = mouseSessionTimerLogic.startSession(dur);
         active = true;
         lastAction = "Floating Mouse Active";
-        if (configStore.getMouseConfig().autoBounceCursor) {
-            startAutoCursorGlideLocked();
-        }
         notifyListeners();
         return true;
-    }
-
-    public synchronized void setAutoMoveEnabled(boolean enabled) {
-        configStore.getMouseConfig().autoBounceCursor = enabled;
-        configStore.save();
-        if (active && enabled) {
-            startAutoCursorGlideLocked();
-        } else {
-            stopAutoCursorGlideLocked();
-        }
-        notifyListeners();
     }
 
     public synchronized void captureCurrentPointerPosition() {
@@ -261,7 +233,7 @@ public final class DesktopMouseModeController {
         return new AutomationTimerCalculator.StatusSnapshot(
                 true,
                 0,
-                autoMoveRunning,
+                false,
                 mouseSessionTimerLogic.getElapsedMs(mouseSessionState),
                 0L,
                 mouseSessionState.isUnlimited(),
@@ -282,75 +254,12 @@ public final class DesktopMouseModeController {
     private void stopInternal(String reason, boolean alreadyStoppedSession) {
         boolean wasActive = active;
         active = false;
-        stopAutoCursorGlideLocked();
         if (!alreadyStoppedSession && mouseSessionState.isRunning()) {
             mouseSessionState = mouseSessionTimerLogic.stopSession(mouseSessionState, false, reason);
         }
         lastAction = reason;
         if (wasActive) {
             notifyListeners();
-        }
-    }
-
-    private void startAutoCursorGlideLocked() {
-        stopAutoCursorGlideLocked();
-        MovementBounds bounds = boundsResolver.resolveBounds(true, 16f);
-        autoMoveEngine.startWithState(
-                bounds,
-                targetX,
-                targetY,
-                1f,
-                0.85f,
-                configStore.getMouseConfig().cursorBounceSpeedPx,
-                configStore.getMouseConfig().cursorBounceRandomness
-        );
-        lastTickMs = timeSource.elapsedRealtimeMs();
-        autoMoveRunning = true;
-        autoMoveExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "FloatControl-MouseGlide");
-            t.setDaemon(true);
-            return t;
-        });
-        autoMoveFuture = autoMoveExecutor.scheduleAtFixedRate(this::runAutoTick, 0L, 24L, TimeUnit.MILLISECONDS);
-    }
-
-    private void runAutoTick() {
-        int nextX;
-        int nextY;
-        synchronized (this) {
-            if (!active || !autoMoveRunning) {
-                return;
-            }
-            if (mouseSessionTimerLogic.isDeadlineReached(mouseSessionState)) {
-                pollTimerExpiration();
-                return;
-            }
-            long now = timeSource.elapsedRealtimeMs();
-            float dtSec = Math.max(0.005f, Math.min(0.25f, (now - lastTickMs) / 1000f));
-            lastTickMs = now;
-            RandomBounceEngine.StepResult step = autoMoveEngine.advance(dtSec);
-            nextX = Math.round(step.toX);
-            nextY = Math.round(step.toY);
-            targetX = nextX;
-            targetY = nextY;
-        }
-        try {
-            mouseAdapter.moveMouse(nextX, nextY);
-        } catch (RuntimeException e) {
-            emergencyStop("Mouse movement failed");
-        }
-    }
-
-    private void stopAutoCursorGlideLocked() {
-        autoMoveRunning = false;
-        autoMoveEngine.invalidateAndReset();
-        if (autoMoveFuture != null) {
-            autoMoveFuture.cancel(true);
-            autoMoveFuture = null;
-        }
-        if (autoMoveExecutor != null) {
-            autoMoveExecutor.shutdownNow();
-            autoMoveExecutor = null;
         }
     }
 

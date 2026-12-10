@@ -22,6 +22,10 @@ public final class TargetMarker {
         JUMP
     }
 
+    public interface OnMarkerDragListener {
+        void onMarkerDragEnded(TargetMarker marker, float centerX, float centerY);
+    }
+
     private static final int MARKER_SIZE_DP = 48;
 
     private final Context context;
@@ -30,6 +34,7 @@ public final class TargetMarker {
     private final int markerSizePx;
     private final View rootView;
     private final WindowManager.LayoutParams layoutParams;
+    private OnMarkerDragListener dragListener;
 
     public TargetMarker(
             Context context,
@@ -67,6 +72,14 @@ public final class TargetMarker {
         );
 
         attachDragListener();
+    }
+
+    public void setOnMarkerDragListener(OnMarkerDragListener dragListener) {
+        this.dragListener = dragListener;
+    }
+
+    public Type getType() {
+        return type;
     }
 
     public boolean show() {
@@ -138,6 +151,10 @@ public final class TargetMarker {
                         windowManager.updateView(rootView, layoutParams);
                         return true;
                     case MotionEvent.ACTION_UP:
+                        if (dragListener != null) {
+                            dragListener.onMarkerDragEnded(TargetMarker.this, getCenterScreenX(), getCenterScreenY());
+                        }
+                        return true;
                     case MotionEvent.ACTION_CANCEL:
                         return true;
                     default:

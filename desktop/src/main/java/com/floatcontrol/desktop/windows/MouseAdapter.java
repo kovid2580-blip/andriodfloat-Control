@@ -28,6 +28,9 @@ public interface MouseAdapter {
     default void scrollAt(int x, int y, int wheelAmount) {
     }
 
+    default void swipeDrag(int startX, int startY, int endX, int endY, long durationMs) {
+    }
+
     final class AwtRobotMouseAdapter implements MouseAdapter {
         private final Robot robot;
 
@@ -83,6 +86,25 @@ public interface MouseAdapter {
         public void scrollAt(int x, int y, int wheelAmount) {
             robot.mouseMove(x, y);
             robot.mouseWheel(wheelAmount);
+        }
+
+        @Override
+        public void swipeDrag(int startX, int startY, int endX, int endY, long durationMs) {
+            int steps = 12;
+            int stepDelay = (int) Math.max(8L, durationMs / steps);
+            robot.mouseMove(startX, startY);
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+            try {
+                for (int i = 1; i <= steps; i++) {
+                    float t = i / (float) steps;
+                    int ix = Math.round(startX + (endX - startX) * t);
+                    int iy = Math.round(startY + (endY - startY) * t);
+                    robot.mouseMove(ix, iy);
+                    robot.delay(stepDelay);
+                }
+            } finally {
+                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            }
         }
     }
 }

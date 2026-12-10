@@ -1,7 +1,6 @@
 package com.floatcontrol.shared.validation;
 
 import com.floatcontrol.shared.configuration.FloatControlConfig;
-import com.floatcontrol.shared.movement.RandomBounceEngine;
 import com.floatcontrol.shared.timers.SessionDuration;
 
 /**
@@ -40,34 +39,11 @@ public final class InputValidator {
         return true;
     }
 
-    public static float clampSpeed(float speedPxPerSec) {
-        return RandomBounceEngine.clampSpeed(speedPxPerSec);
-    }
-
-    public static float clampRandomness(float randomness) {
-        return RandomBounceEngine.clampRandomness(randomness);
-    }
-
-    public static float clampMargin(float marginPx) {
-        if (!Float.isFinite(marginPx) || marginPx < 0f) {
-            return 0f;
-        }
-        return Math.min(FloatControlConfig.MAX_SAFE_MARGIN_PX, marginPx);
-    }
-
     public static long clampLockTimeoutMs(long timeoutMs) {
         if (timeoutMs < 0L) {
             return 0L;
         }
         return Math.min(FloatControlConfig.MAX_LOCK_TIMEOUT_MS, timeoutMs);
-    }
-
-    public static int normalizeMode(int mode) {
-        if (mode == FloatControlConfig.MODE_KEEP_AWAKE
-                || mode == FloatControlConfig.MODE_RANDOM_BOUNCE) {
-            return mode;
-        }
-        return FloatControlConfig.MODE_GAMER_AVATAR;
     }
 
     public static String sanitizeIdentifier(String value) {

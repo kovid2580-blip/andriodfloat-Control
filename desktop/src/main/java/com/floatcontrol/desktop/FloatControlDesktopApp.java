@@ -6,6 +6,7 @@ import com.floatcontrol.desktop.modes.DesktopModeManager;
 import com.floatcontrol.desktop.security.DesktopConfigStore;
 import com.floatcontrol.desktop.security.WindowsPinManager;
 import com.floatcontrol.desktop.ui.DesktopFloatingController;
+import com.floatcontrol.desktop.ui.DesktopTargetMarkerWindow;
 import com.floatcontrol.desktop.ui.DesktopTrayManager;
 import com.floatcontrol.desktop.ui.MainDashboardFrame;
 import com.floatcontrol.desktop.ui.ModeSelectionFrame;
@@ -13,6 +14,7 @@ import com.floatcontrol.desktop.ui.MouseDashboardFrame;
 import com.floatcontrol.desktop.ui.MouseFloatingPanel;
 import com.floatcontrol.desktop.windows.MouseAdapter;
 import com.floatcontrol.desktop.windows.WindowsDisplayMonitor;
+import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.modes.ActiveMode;
 import com.floatcontrol.shared.modes.MouseFloatingConfig;
 import com.floatcontrol.shared.timers.SessionState;
@@ -24,8 +26,9 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 /**
- * Windows desktop entrypoint for FloatControl. Launches into the clean Mode Selection screen
- * without automatically starting either Gamer Mode or Mouse Floating Mode.
+ * Windows desktop entrypoint for FloatControl. Launches into the Mode Selection screen
+ * with strictly two operating modes (Gamer Mode | Mouse Floating Mode) without
+ * automatically starting either mode.
  */
 public final class FloatControlDesktopApp {
 
@@ -66,16 +69,87 @@ public final class FloatControlDesktopApp {
             final MainDashboardFrame[] gamerDashRef = new MainDashboardFrame[1];
             final MouseDashboardFrame[] mouseDashRef = new MouseDashboardFrame[1];
             final DesktopFloatingController[] gamerFloatRef = new DesktopFloatingController[1];
+            final DesktopTargetMarkerWindow[] moveTargetRef = new DesktopTargetMarkerWindow[1];
+            final DesktopTargetMarkerWindow[] jumpTargetRef = new DesktopTargetMarkerWindow[1];
             final MouseFloatingPanel[] mouseFloatRef = new MouseFloatingPanel[1];
             final DesktopTrayManager trayManager = new DesktopTrayManager();
 
+            Runnable saveTargetMarkers = () -> {
+                if (moveTargetRef[0] != null && jumpTargetRef[0] != null) {
+                    configStore.setGamerTargets(
+                            moveTargetRef[0].getCenterScreenX(),
+                            moveTargetRef[0].getCenterScreenY(),
+                            jumpTargetRef[0].getCenterScreenX(),
+                            jumpTargetRef[0].getCenterScreenY()
+                    );
+                    if (gamerDashRef[0] != null) {
+                        gamerDashRef[0].syncTargetSpinnersFromConfig();
+                    }
+                }
+            };
+
+            Runnable showTargetsAction = () -> {
+                FloatControlConfig cfg = configStore.getConfig();
+                if (moveTargetRef[0] == null) {
+                    moveTargetRef[0] = new DesktopTargetMarkerWindow(
+                            DesktopTargetMarkerWindow.MarkerType.MOVE,
+                            cfg.gamerMoveX,
+                            cfg.gamerMoveY,
+                            () -> WindowsDisplayMonitor.getMovementBounds(true, 0f)
+                    );
+                    moveTargetRef[0].setDragListener((marker, cx, cy) -> saveTargetMarkers.run());
+                } else {
+                    moveTargetRef[0].moveToCenter(cfg.gamerMoveX, cfg.gamerMoveY);
+                }
+                if (jumpTargetRef[0] == null) {
+                    jumpTargetRef[0] = new DesktopTargetMarkerWindow(
+                            DesktopTargetMarkerWindow.MarkerType.JUMP,
+                            cfg.gamerJumpX,
+                            cfg.gamerJumpY,
+                            () -> WindowsDisplayMonitor.getMovementBounds(true, 0f)
+                    );
+                    jumpTargetRef[0].setDragListener((marker, cx, cy) -> saveTargetMarkers.run());
+                } else {
+                    jumpTargetRef[0].moveToCenter(cfg.gamerJumpX, cfg.gamerJumpY);
+                }
+                moveTargetRef[0].setVisible(true);
+                jumpTargetRef[0].setVisible(true);
+                configStore.setGamerTargetsVisible(true);
+                if (gamerFloatRef[0] != null) {
+                    gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
+                }
+            };
+
+            java.util.function.Consumer<Boolean> hideTargetsAction = persistOff -> {
+                if (persistOff) {
+                    saveTargetMarkers.run();
+                    configStore.setGamerTargetsVisible(false);
+                }
+                if (moveTargetRef[0] != null) {
+                    moveTargetRef[0].setVisible(false);
+                }
+                if (jumpTargetRef[0] != null) {
+                    jumpTargetRef[0].setVisible(false);
+                }
+                if (gamerFloatRef[0] != null) {
+                    gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
+                }
+            };
+
+            Runnable toggleTargetsAction = () -> {
+                boolean currentlyShown = moveTargetRef[0] != null && moveTargetRef[0].isVisible();
+                if (currentlyShown) {
+                    hideTargetsAction.accept(true);
+                } else {
+                    showTargetsAction.run();
+                }
+            };
+
             Runnable emergencyStopAll = () -> {
                 modeManager.emergencyStopAll("Emergency stop");
+                hideTargetsAction.accept(false);
                 if (gamerFloatRef[0] != null) {
-                    gamerFloatRef[0].updateState(
-                            automationService.getStatusSnapshot(),
-                            configStore.getConfig().selectedMode
-                    );
+                    gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
                 }
                 if (mouseFloatRef[0] != null) {
                     mouseFloatRef[0].setVisible(false);
@@ -99,6 +173,12 @@ public final class FloatControlDesktopApp {
                 if (gamerFloatRef[0] != null) {
                     gamerFloatRef[0].dispose();
                 }
+                if (moveTargetRef[0] != null) {
+                    moveTargetRef[0].dispose();
+                }
+                if (jumpTargetRef[0] != null) {
+                    jumpTargetRef[0].dispose();
+                }
                 if (mouseFloatRef[0] != null) {
                     mouseFloatRef[0].dispose();
                 }
@@ -118,6 +198,7 @@ public final class FloatControlDesktopApp {
                 @Override
                 public void onHideGamerFloating() {
                     SwingUtilities.invokeLater(() -> {
+                        hideTargetsAction.accept(false);
                         if (gamerFloatRef[0] != null) {
                             gamerFloatRef[0].setVisible(false);
                         }
@@ -159,11 +240,43 @@ public final class FloatControlDesktopApp {
                                 mouseFloatRef[0].setVisible(false);
                             }
                             if (gamerFloatRef[0] != null) {
-                                gamerFloatRef[0].updateState(
-                                        automationService.getStatusSnapshot(),
-                                        configStore.getConfig().selectedMode
-                                );
+                                gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
                                 gamerFloatRef[0].setVisible(true);
+                            }
+                            if (configStore.isGamerTargetsVisible()) {
+                                showTargetsAction.run();
+                            }
+                        }
+
+                        @Override
+                        public void onHideFloatingController() {
+                            hideTargetsAction.accept(false);
+                            if (gamerFloatRef[0] != null) {
+                                gamerFloatRef[0].setVisible(false);
+                            }
+                        }
+
+                        @Override
+                        public void onToggleTargets() {
+                            modeManager.activateGamerMode("Gamer Target toggled");
+                            if (mouseFloatRef[0] != null) {
+                                mouseFloatRef[0].setVisible(false);
+                            }
+                            if (gamerFloatRef[0] != null && !gamerFloatRef[0].isVisible()) {
+                                gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
+                                gamerFloatRef[0].setVisible(true);
+                            }
+                            toggleTargetsAction.run();
+                        }
+
+                        @Override
+                        public void onTargetsUpdated() {
+                            FloatControlConfig cfg = configStore.getConfig();
+                            if (moveTargetRef[0] != null) {
+                                moveTargetRef[0].moveToCenter(cfg.gamerMoveX, cfg.gamerMoveY);
+                            }
+                            if (jumpTargetRef[0] != null) {
+                                jumpTargetRef[0].moveToCenter(cfg.gamerJumpX, cfg.gamerJumpY);
                             }
                         }
 
@@ -237,25 +350,25 @@ public final class FloatControlDesktopApp {
                         }
 
                         @Override
-                        public void onToggleBounceMode() {
-                            gamerDash.toggleBounceSubMode();
+                        public void onToggleTargets() {
+                            toggleTargetsAction.run();
                         }
 
                         @Override
-                        public void onEmergencyStop() {
-                            emergencyStopAll.run();
+                        public void onTriggerMove() {
+                            modeManager.getGamerController().triggerMoveNow();
                         }
 
                         @Override
-                        public void onOpenDashboard() {
-                            gamerDash.setVisible(true);
-                            gamerDash.toFront();
+                        public void onTriggerJump() {
+                            modeManager.getGamerController().triggerJumpNow();
                         }
 
                         @Override
-                        public void onHideFloating() {
+                        public void onToggleMinimized() {
+                            configStore.setGamerPanelMinimized(!configStore.getConfig().gamerPanelMinimized);
                             if (gamerFloatRef[0] != null) {
-                                gamerFloatRef[0].setVisible(false);
+                                gamerFloatRef[0].updateState(automationService.getStatusSnapshot());
                             }
                         }
                     }
@@ -307,12 +420,6 @@ public final class FloatControlDesktopApp {
                         public void onToggleMinimized() {
                             boolean next = !modeManager.getMouseController().isMinimized();
                             modeManager.getMouseController().setMinimized(next);
-                        }
-
-                        @Override
-                        public void onOpenMouseDashboard() {
-                            mouseDash.setVisible(true);
-                            mouseDash.toFront();
                         }
 
                         @Override
@@ -397,10 +504,7 @@ public final class FloatControlDesktopApp {
 
             final javax.swing.Timer gamerPillTimer = new javax.swing.Timer(1000, e -> {
                 if (gamerFloating.isVisible()) {
-                    gamerFloating.updateState(
-                            automationService.getStatusSnapshot(),
-                            configStore.getConfig().selectedMode
-                    );
+                    gamerFloating.updateState(automationService.getStatusSnapshot());
                 }
             });
 
@@ -415,7 +519,7 @@ public final class FloatControlDesktopApp {
             });
 
             automationService.addListener((snapshot, reason) -> SwingUtilities.invokeLater(() -> {
-                gamerFloating.updateState(snapshot, configStore.getConfig().selectedMode);
+                gamerFloating.updateState(snapshot);
                 gamerDash.refreshDynamicStatus();
                 trayManager.updateStatus(modeManager.getActiveMode());
                 selector.refreshStatus();
@@ -451,7 +555,6 @@ public final class FloatControlDesktopApp {
                 selector.refreshStatus();
             }));
 
-            // Startup policy: always open Mode Selection screen, never start automation or floating overlays automatically.
             if (!configStore.getConfig().startMinimized) {
                 selector.setVisible(true);
             }

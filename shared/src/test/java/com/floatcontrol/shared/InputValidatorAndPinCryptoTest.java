@@ -16,19 +16,17 @@ import static org.junit.Assert.assertTrue;
 public class InputValidatorAndPinCryptoTest {
 
     @Test
-    public void validatesCoordinatesModesAndClampsParameters() {
+    public void validatesCoordinatesPinFormatAndLockTimeouts() {
         assertTrue(InputValidator.isValidCoordinate(100f, 0f, 1080f));
         assertFalse(InputValidator.isValidCoordinate(-1f, 0f, 1080f));
         assertFalse(InputValidator.isValidCoordinate(Float.NaN, 0f, 1080f));
         assertFalse(InputValidator.isValidCoordinate(1200f, 0f, 1080f));
 
-        assertEquals(80f, InputValidator.clampSpeed(5f), 0.01f);
-        assertEquals(1600f, InputValidator.clampSpeed(5000f), 0.01f);
-        assertEquals(0f, InputValidator.clampRandomness(-1f), 0.01f);
-        assertEquals(1f, InputValidator.clampRandomness(3f), 0.01f);
-        assertEquals(FloatControlConfig.MAX_SAFE_MARGIN_PX, InputValidator.clampMargin(999f), 0.01f);
-        assertEquals(FloatControlConfig.MODE_RANDOM_BOUNCE, InputValidator.normalizeMode(3));
-        assertEquals(FloatControlConfig.MODE_GAMER_AVATAR, InputValidator.normalizeMode(99));
+        assertEquals(0L, InputValidator.clampLockTimeoutMs(-50L));
+        assertEquals(FloatControlConfig.MAX_LOCK_TIMEOUT_MS, InputValidator.clampLockTimeoutMs(9_999_999L));
+        assertEquals("com.example.game", InputValidator.sanitizeIdentifier("  com.example.game  "));
+        assertTrue(InputValidator.isValidPinFormat("4829".toCharArray()));
+        assertFalse(InputValidator.isValidPinFormat("12".toCharArray()));
     }
 
     @Test

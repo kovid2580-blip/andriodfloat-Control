@@ -5,8 +5,8 @@ import com.floatcontrol.service.GameAccessibilityService;
 import com.floatcontrol.shared.timers.SessionDuration;
 
 /**
- * Coordinates Android Gamer Mode lifecycle, pause/resume, session status snapshots,
- * and strict isolation from Mouse Floating Mode.
+ * Coordinates Android Gamer Mode lifecycle (Move and Jump automation, Pause/Resume/Stop,
+ * Gamer session timer, and strict isolation from Mouse Floating Mode).
  */
 public final class GamerModeController {
 
@@ -42,45 +42,8 @@ public final class GamerModeController {
         if (service == null || !GameAccessibilityService.isConnected()) {
             return false;
         }
-        modeManager.activateGamerMode("Gamer Avatar started");
+        modeManager.activateGamerMode("Gamer Mode started");
         return service.startGamerAutomation(moveX, moveY, jumpX, jumpY, targetPkg, sessionDuration);
-    }
-
-    public boolean startRandomBounce(
-            float screenW,
-            float screenH,
-            float speedPxPerSec,
-            float randomness,
-            float marginPx,
-            String targetPkg,
-            SessionDuration sessionDuration
-    ) {
-        GameAccessibilityService service = GameAccessibilityService.getInstance();
-        if (service == null || !GameAccessibilityService.isConnected()) {
-            return false;
-        }
-        modeManager.activateGamerMode("Gamer Random Bounce started");
-        return service.startRandomBounceAutomation(
-                screenW,
-                screenH,
-                speedPxPerSec,
-                randomness,
-                marginPx,
-                targetPkg,
-                sessionDuration
-        );
-    }
-
-    public boolean startKeepAwake(
-            com.floatcontrol.automation.KeepAwakeController.KeepAwakeHost host,
-            SessionDuration sessionDuration
-    ) {
-        GameAccessibilityService service = GameAccessibilityService.getInstance();
-        if (service == null || !GameAccessibilityService.isConnected()) {
-            return false;
-        }
-        modeManager.activateGamerMode("Gamer Keep-Awake started");
-        return service.startKeepAwakeAutomation(host, sessionDuration);
     }
 
     public boolean pause(String reason) {
@@ -103,5 +66,15 @@ public final class GamerModeController {
             service.stopAutomation(reason);
         }
         modeManager.deactivateGamer("Gamer Mode stopped");
+    }
+
+    public boolean triggerMoveOnce(float x, float y) {
+        GameAccessibilityService service = GameAccessibilityService.getInstance();
+        return service != null && service.dispatchSingleMove(x, y);
+    }
+
+    public boolean triggerJumpOnce(float x, float y) {
+        GameAccessibilityService service = GameAccessibilityService.getInstance();
+        return service != null && service.dispatchSingleJump(x, y);
     }
 }

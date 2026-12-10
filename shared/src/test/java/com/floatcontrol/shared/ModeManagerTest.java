@@ -18,7 +18,16 @@ import static org.junit.Assert.assertTrue;
 public class ModeManagerTest {
 
     @Test
-    public void startsIdleEnforcesMutualExclusionAndEmergencyStopsBoth() {
+    public void exposesExactlyTwoOperatingModesAndEnforcesMutualExclusion() {
+        // Requirement 1: Exactly two non-idle operating modes exist (Gamer Mode, Mouse Floating Mode)
+        int nonIdleModes = 0;
+        for (ActiveMode m : ActiveMode.values()) {
+            if (m != ActiveMode.ACTIVE_NONE) {
+                nonIdleModes++;
+            }
+        }
+        assertEquals(2, nonIdleModes);
+
         AtomicInteger gamerStops = new AtomicInteger(0);
         AtomicInteger mouseStops = new AtomicInteger(0);
 
@@ -34,12 +43,11 @@ public class ModeManagerTest {
             }
         });
 
-        // Requirement 1 & 2: Neither mode active automatically
         assertEquals(ActiveMode.ACTIVE_NONE, manager.getActiveMode());
         assertFalse(manager.isGamerActive());
         assertFalse(manager.isMouseActive());
 
-        // Activating Gamer Mode must not trigger Mouse Mode stops or start Mouse Mode
+        // Activating Gamer Mode must not start Mouse Mode
         manager.activateGamerMode("Start Gamer");
         assertEquals(ActiveMode.ACTIVE_GAMER, manager.getActiveMode());
         assertTrue(manager.isGamerActive());

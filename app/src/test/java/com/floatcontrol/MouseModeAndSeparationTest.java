@@ -113,9 +113,53 @@ public class MouseModeAndSeparationTest {
 
         // Paused snapshot formats PAUSED cleanly
         AutomationTimer.StatusSnapshot pausedSnap = new AutomationTimer.StatusSnapshot(
-                false, true, PreferenceManager.MODE_GAMER_AVATAR, false, 45_000L, 0L, true, 0L, null
+                false, true, PreferenceManager.MODE_GAMER, false, 45_000L, 0L, true, 0L, null
         );
         assertEquals(AutomationTimer.STATE_PAUSED, pausedSnap.getFormattedNextAction());
         assertEquals("00:00:45", pausedSnap.getFormattedRunningTime());
+    }
+
+    @Test
+    public void gamerTargetsStayIsolatedFromMouseFloatingOperations() {
+        FakeAutomationHarness.InMemorySharedPreferences prefs =
+                new FakeAutomationHarness.InMemorySharedPreferences();
+        PreferenceManager pm = new PreferenceManager(prefs);
+        assertTrue(pm.saveTargets(310f, 700f, 920f, 720f, 1080f, 1920f));
+        pm.setTargetsVisible(true);
+
+        MouseModeController.GestureBridge bridge = new MouseModeController.GestureBridge() {
+            @Override
+            public boolean dispatchLeftClick(float x, float y) {
+                return true;
+            }
+
+            @Override
+            public boolean dispatchDoubleClick(float x, float y) {
+                return true;
+            }
+
+            @Override
+            public boolean dispatchRightClick(float x, float y) {
+                return true;
+            }
+
+            @Override
+            public boolean dispatchScroll(float x, float y, float deltaY) {
+                return true;
+            }
+        };
+        MouseModeController mouseController = new MouseModeController(bridge, null);
+        mouseController.configureDisplay(1080f, 1920f);
+        assertTrue(mouseController.start(500f, 500f, 32, false, SessionDuration.unlimited(), 2_000L));
+        mouseController.moveCursorBy(60f, -40f);
+        pm.saveMouseCursorPosition(mouseController.getCursorX(), mouseController.getCursorY(), 1080f, 1920f);
+        mouseController.stop("Done");
+
+        assertEquals(310f, pm.getMoveX(0f), 0.01f);
+        assertEquals(700f, pm.getMoveY(0f), 0.01f);
+        assertEquals(920f, pm.getJumpX(0f), 0.01f);
+        assertEquals(720f, pm.getJumpY(0f), 0.01f);
+        assertTrue(pm.isTargetsVisible());
+        assertEquals(560f, pm.getMouseCursorX(0f), 0.01f);
     }
 }

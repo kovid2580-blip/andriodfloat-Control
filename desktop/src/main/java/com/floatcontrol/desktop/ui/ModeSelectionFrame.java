@@ -27,8 +27,8 @@ import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 
 /**
- * Main startup mode-selection dashboard presenting Gamer Mode and Mouse Floating Mode
- * as clean independent cards. Never launches automation automatically.
+ * Main startup mode-selection dashboard presenting exactly two operating modes:
+ * Gamer Mode and Mouse Floating Mode. Never launches automation automatically.
  */
 public final class ModeSelectionFrame extends JFrame {
 
@@ -74,7 +74,6 @@ public final class ModeSelectionFrame extends JFrame {
         root.setBackground(ThemePalette.BG_SCREEN);
         root.setBorder(BorderFactory.createEmptyBorder(22, 24, 20, 24));
 
-        // Title + Subtitle
         JPanel header = new JPanel(new BorderLayout(0, 6));
         header.setOpaque(false);
         JLabel title = new JLabel("FloatControl");
@@ -86,13 +85,12 @@ public final class ModeSelectionFrame extends JFrame {
         header.add(title, BorderLayout.NORTH);
         header.add(subtitle, BorderLayout.SOUTH);
 
-        // Two distinct Mode Cards
         JPanel cardsGrid = new JPanel(new GridLayout(1, 2, 16, 0));
         cardsGrid.setOpaque(false);
         cardsGrid.add(buildModeCard(
                 true,
                 "Gamer Mode",
-                "Gaming automation, movement controls and session management.",
+                "Gaming Move & Jump automation, Input & Frame Diagnostics, and session timer.",
                 "Open Gamer Mode",
                 () -> {
                     if (actions != null) {
@@ -103,7 +101,7 @@ public final class ModeSelectionFrame extends JFrame {
         cardsGrid.add(buildModeCard(
                 false,
                 "Mouse Floating Mode",
-                "Floating mouse controls, cursor movement and click operations.",
+                "Floating mouse controller, cursor movement, Left/Double/Right clicks, scroll, and cursor speed.",
                 "Open Mouse Floating Mode",
                 () -> {
                     if (actions != null) {
@@ -112,7 +110,6 @@ public final class ModeSelectionFrame extends JFrame {
                 }
         ));
 
-        // Bottom shared security & Emergency Stop bar
         JPanel footer = new JPanel(new BorderLayout(12, 0));
         footer.setBackground(ThemePalette.BG_SURFACE);
         footer.setBorder(BorderFactory.createCompoundBorder(
@@ -254,14 +251,12 @@ public final class ModeSelectionFrame extends JFrame {
             g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
             if (gamer) {
-                // Vector game controller icon
                 g2.draw(new RoundRectangle2D.Float(9, 14, 26, 16, 10, 10));
                 g2.drawLine(14, 22, 18, 22);
                 g2.drawLine(16, 20, 16, 24);
                 g2.fillOval(26, 19, 3, 3);
                 g2.fillOval(29, 22, 3, 3);
             } else {
-                // Vector mouse icon
                 g2.draw(new RoundRectangle2D.Float(13, 8, 18, 28, 14, 14));
                 g2.drawLine(13, 18, 31, 18);
                 g2.drawLine(22, 8, 22, 18);

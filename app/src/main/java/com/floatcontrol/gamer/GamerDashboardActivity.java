@@ -21,8 +21,6 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -53,8 +51,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Independent Gamer Mode dashboard: gaming modes, targets, session timer (Unlimited default),
- * Start/Pause/Resume/Stop controls, diagnostics, PIN protection, and Emergency Stop.
+ * Independent Gamer Mode dashboard: Move & Jump gaming automation, Start/Pause/Resume/Stop,
+ * Input Diagnostics, Frame Diagnostics, session timer (Unlimited default), PIN security, and Emergency Stop.
  */
 public class GamerDashboardActivity extends Activity {
 
@@ -95,10 +93,8 @@ public class GamerDashboardActivity extends Activity {
     private TextView tvPinGateError;
     private View protectedSettingsSection;
 
-    private RadioGroup rgOperatingMode;
-    private RadioButton rbModeGamer;
-    private RadioButton rbModeKeepAwake;
-    private RadioButton rbModeRandomBounce;
+    private TextView tvTargetSummary;
+    private Button btnDashboardToggleTargets;
     private TextView tvSelectedDurationSummary;
     private Spinner spSessionDuration;
     private View customDurationRow;
@@ -111,6 +107,7 @@ public class GamerDashboardActivity extends Activity {
     private Spinner spLockTimeout;
     private Switch swLowDistraction;
     private Button btnLaunchController;
+    private Button btnHideController;
     private TextView tvDiagnosticsMetrics;
     private Button btnToggleFrameDiag;
 
@@ -145,6 +142,8 @@ public class GamerDashboardActivity extends Activity {
             }
             if (GameAccessibilityService.ACTION_AUTOMATION_STATE_CHANGED.equals(intent.getAction())) {
                 refreshSecurityDashboard();
+            } else if (OverlayService.ACTION_TARGETS_CHANGED.equals(intent.getAction())) {
+                refreshTargetSummary();
             }
         }
     };
@@ -243,10 +242,8 @@ public class GamerDashboardActivity extends Activity {
         tvPinGateError = findViewById(R.id.tvPinGateError);
         protectedSettingsSection = findViewById(R.id.protectedSettingsSection);
 
-        rgOperatingMode = findViewById(R.id.rgOperatingMode);
-        rbModeGamer = findViewById(R.id.rbModeGamer);
-        rbModeKeepAwake = findViewById(R.id.rbModeKeepAwake);
-        rbModeRandomBounce = findViewById(R.id.rbModeRandomBounce);
+        tvTargetSummary = findViewById(R.id.tvTargetSummary);
+        btnDashboardToggleTargets = findViewById(R.id.btnDashboardToggleTargets);
         tvSelectedDurationSummary = findViewById(R.id.tvSelectedDurationSummary);
         spSessionDuration = findViewById(R.id.spSessionDuration);
         customDurationRow = findViewById(R.id.customDurationRow);
@@ -259,17 +256,23 @@ public class GamerDashboardActivity extends Activity {
         spLockTimeout = findViewById(R.id.spLockTimeout);
         swLowDistraction = findViewById(R.id.swLowDistraction);
         btnLaunchController = findViewById(R.id.btnLaunchController);
+        btnHideController = findViewById(R.id.btnHideGamerController);
         tvDiagnosticsMetrics = findViewById(R.id.tvDiagnosticsMetrics);
         btnToggleFrameDiag = findViewById(R.id.btnToggleFrameDiag);
 
         bindDiagnosticsViews();
 
-        Button btnEmergencyStop = findViewById(R.id.btnMainEmergencyStop);
-        holdHelper.attach(btnEmergencyStop, false, () -> true, () -> {
+        Runnable emergencyStopHandler = () -> {
             stopDashboardTimer();
             PermissionSettingsHelper.triggerEmergencyStop(this, "GamerDashboard");
             refreshSecurityDashboard();
-        });
+        };
+
+        Button btnEmergencyStop = findViewById(R.id.btnMainEmergencyStop);
+        holdHelper.attach(btnEmergencyStop, false, () -> true, emergencyStopHandler);
+
+        Button btnSecurityEmergencyStop = findViewById(R.id.btnSecurityEmergencyStop);
+        holdHelper.attach(btnSecurityEmergencyStop, false, () -> true, emergencyStopHandler);
 
         holdHelper.attach(
                 btnGamerDashStartPause,
@@ -297,20 +300,6 @@ public class GamerDashboardActivity extends Activity {
 
         Button btnForgotPin = findViewById(R.id.btnForgotPin);
         btnForgotPin.setOnClickListener(v -> PinUiHelper.showPinRecoveryDialog(this));
-
-        rgOperatingMode.setOnCheckedChangeListener((group, checkedId) -> {
-            if (!ensureProtectedUnlocked()) {
-                loadSavedConfiguration();
-                return;
-            }
-            if (checkedId == R.id.rbModeKeepAwake) {
-                preferenceManager.setSelectedMode(PreferenceManager.MODE_KEEP_AWAKE);
-            } else if (checkedId == R.id.rbModeRandomBounce) {
-                preferenceManager.setSelectedMode(PreferenceManager.MODE_RANDOM_BOUNCE);
-            } else {
-                preferenceManager.setSelectedMode(PreferenceManager.MODE_GAMER_AVATAR);
-            }
-        });
 
         Button btnSavePackage = findViewById(R.id.btnSavePackage);
         btnSavePackage.setOnClickListener(v -> {
@@ -389,7 +378,17 @@ public class GamerDashboardActivity extends Activity {
             Toast.makeText(this, R.string.clear_local_data_done, Toast.LENGTH_SHORT).show();
         });
 
+        btnDashboardToggleTargets.setOnClickListener(v -> onToggleTargetsClicked());
         btnLaunchController.setOnClickListener(v -> onLaunchClicked());
+        holdHelper.attach(btnHideController, false, () -> true, () -> {
+            Intent stopIntent = new Intent(this, OverlayService.class);
+            stopIntent.setAction(OverlayService.ACTION_STOP_OVERLAY);
+            try {
+                startService(stopIntent);
+            } catch (RuntimeException ignored) {
+            }
+            refreshSecurityDashboard();
+        });
     }
 
     private void onDashboardStartPauseClicked() {
@@ -406,31 +405,15 @@ public class GamerDashboardActivity extends Activity {
         } else if (service.isAutomationPaused()) {
             ModeManager.getInstance().getGamerModeController().resume();
         } else {
-            int mode = preferenceManager.getSelectedMode();
             SessionDuration dur = preferenceManager.getSessionDuration();
-            if (mode == PreferenceManager.MODE_KEEP_AWAKE) {
-                ModeManager.getInstance().getGamerModeController().startKeepAwake(null, dur);
-            } else if (mode == PreferenceManager.MODE_RANDOM_BOUNCE) {
-                Point screen = DeviceUtils.getScreenSize(this);
-                ModeManager.getInstance().getGamerModeController().startRandomBounce(
-                        screen.x,
-                        screen.y,
-                        preferenceManager.getBounceSpeedPx(),
-                        preferenceManager.getBounceRandomness(),
-                        preferenceManager.getBounceMarginPx(),
-                        preferenceManager.getTargetGamePackage(),
-                        dur
-                );
-            } else {
-                Point screen = DeviceUtils.getScreenSize(this);
-                float mx = DeviceUtils.clamp(preferenceManager.getMoveX(screen.x * 0.25f), 0f, Math.max(0f, screen.x - 1f));
-                float my = DeviceUtils.clamp(preferenceManager.getMoveY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
-                float jx = DeviceUtils.clamp(preferenceManager.getJumpX(screen.x * 0.78f), 0f, Math.max(0f, screen.x - 1f));
-                float jy = DeviceUtils.clamp(preferenceManager.getJumpY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
-                ModeManager.getInstance().getGamerModeController().startAvatar(
-                        mx, my, jx, jy, preferenceManager.getTargetGamePackage(), dur
-                );
-            }
+            Point screen = DeviceUtils.getScreenSize(this);
+            float mx = DeviceUtils.clamp(preferenceManager.getMoveX(screen.x * 0.25f), 0f, Math.max(0f, screen.x - 1f));
+            float my = DeviceUtils.clamp(preferenceManager.getMoveY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
+            float jx = DeviceUtils.clamp(preferenceManager.getJumpX(screen.x * 0.78f), 0f, Math.max(0f, screen.x - 1f));
+            float jy = DeviceUtils.clamp(preferenceManager.getJumpY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
+            ModeManager.getInstance().getGamerModeController().startAvatar(
+                    mx, my, jx, jy, preferenceManager.getTargetGamePackage(), dur
+            );
         }
         refreshSecurityDashboard();
     }
@@ -556,18 +539,34 @@ public class GamerDashboardActivity extends Activity {
     }
 
     private void loadSavedConfiguration() {
-        int savedMode = preferenceManager.getSelectedMode();
-        if (savedMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            rbModeKeepAwake.setChecked(true);
-        } else if (savedMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
-            rbModeRandomBounce.setChecked(true);
-        } else {
-            rbModeGamer.setChecked(true);
-        }
         etTargetPackage.setText(preferenceManager.getTargetGamePackage());
+        refreshTargetSummary();
         syncTimeoutSpinnerSelection();
         syncLowDistractionSwitch();
         syncSessionDurationControls();
+    }
+
+    private void refreshTargetSummary() {
+        Point screen = DeviceUtils.getScreenSize(this);
+        float mx = preferenceManager.getMoveX(screen.x * 0.25f);
+        float my = preferenceManager.getMoveY(screen.y * 0.72f);
+        float jx = preferenceManager.getJumpX(screen.x * 0.78f);
+        float jy = preferenceManager.getJumpY(screen.y * 0.72f);
+        boolean targetsVisible = preferenceManager.isTargetsVisible();
+        tvTargetSummary.setText(String.format(
+                Locale.US,
+                "MOVE: (%d, %d)  |  JUMP: (%d, %d)%s",
+                Math.round(mx),
+                Math.round(my),
+                Math.round(jx),
+                Math.round(jy),
+                targetsVisible ? "  [VISIBLE]" : ""
+        ));
+        if (btnDashboardToggleTargets != null) {
+            btnDashboardToggleTargets.setText(
+                    targetsVisible ? R.string.gamer_hide_targets : R.string.gamer_show_targets
+            );
+        }
     }
 
     private void bindDurationControls() {
@@ -701,6 +700,7 @@ public class GamerDashboardActivity extends Activity {
     }
 
     private void refreshAllUi() {
+        refreshTargetSummary();
         refreshSecurityDashboard();
         refreshPinGateState();
         refreshPinSettingsSummary();
@@ -774,17 +774,7 @@ public class GamerDashboardActivity extends Activity {
     }
 
     private void updateAutomationDashboard(AutomationTimer.StatusSnapshot snapshot) {
-        int displayMode = (snapshot.running || snapshot.paused)
-                ? snapshot.activeMode
-                : preferenceManager.getSelectedMode();
-        String modeName;
-        if (displayMode == PreferenceManager.MODE_KEEP_AWAKE) {
-            modeName = getString(R.string.mode_awake_short);
-        } else if (displayMode == PreferenceManager.MODE_RANDOM_BOUNCE) {
-            modeName = getString(R.string.mode_bounce_short);
-        } else {
-            modeName = getString(R.string.mode_gamer_short);
-        }
+        String modeName = getString(R.string.mode_gamer_short);
 
         if (snapshot.running) {
             tvDashboardAutomationBadge.setText(R.string.dashboard_automation_active);
@@ -876,6 +866,24 @@ public class GamerDashboardActivity extends Activity {
         return false;
     }
 
+    private void onToggleTargetsClicked() {
+        if (!ensureProtectedUnlocked()) {
+            return;
+        }
+        if (!PermissionHelper.hasOverlayPermission(this)) {
+            Toast.makeText(this, R.string.permissions_required_toast, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(this, OverlayService.class);
+        intent.setAction(OverlayService.ACTION_TOGGLE_GAMER_TARGETS);
+        intent.putExtra(OverlayService.EXTRA_PANEL_MODE, OverlayService.PANEL_GAMER);
+        try {
+            startForegroundService(intent);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, R.string.overlay_launch_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void onLaunchClicked() {
         if (!ensureProtectedUnlocked()) {
             return;
@@ -946,6 +954,7 @@ public class GamerDashboardActivity extends Activity {
             return;
         }
         IntentFilter filter = new IntentFilter(GameAccessibilityService.ACTION_AUTOMATION_STATE_CHANGED);
+        filter.addAction(OverlayService.ACTION_TARGETS_CHANGED);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(automationStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {

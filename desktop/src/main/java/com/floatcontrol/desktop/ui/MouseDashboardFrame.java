@@ -20,7 +20,6 @@ import java.util.Arrays;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -31,9 +30,9 @@ import javax.swing.JTabbedPane;
 
 /**
  * Independent Mouse Floating Mode Dashboard for Windows:
- * floating mouse panel toggle/hide/stop, cursor speed & auto-glide settings,
- * L-Click / 2x Click / R-Click / Scroll Up / Scroll Down, panel position,
- * independent optional mouse timer, shared Security & Privacy status, PIN gate, and Emergency Stop.
+ * floating mouse panel toggle/hide/stop, cursor speed control, L-Click / 2x Click / R-Click /
+ * Scroll Up / Scroll Down, panel position, independent optional mouse timer,
+ * shared Security &amp; Privacy status, PIN gate, and Emergency Stop.
  */
 public final class MouseDashboardFrame extends JFrame {
 
@@ -87,7 +86,6 @@ public final class MouseDashboardFrame extends JFrame {
             MouseFloatingConfig.DEFAULT_CURSOR_SPEED_STEP_PX
     );
     private final JLabel lblSpeedVal = new JLabel();
-    private final JCheckBox cbAutoGlide = new JCheckBox("Enable Smooth Cursor Bounce Inside Screen Bounds");
     private final JComboBox<String> cbMouseDuration = new JComboBox<>(TIMER_LABELS);
     private final JLabel lblMouseTimerSummary = new JLabel();
     private final JLabel lblSecStatus = new JLabel();
@@ -214,10 +212,17 @@ public final class MouseDashboardFrame extends JFrame {
 
         JPanel rowBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
         rowBtns.setOpaque(false);
-        JButton btnStartShow = SwingUiKit.makePrimaryButton("Enable & Show Floating Mouse");
+        JButton btnStartShow = SwingUiKit.makePrimaryButton("Show Floating Mouse");
         btnStartShow.addActionListener(e -> {
             if (callbacks != null) {
                 callbacks.onShowMouseFloatingPanel();
+            }
+            refreshStatus();
+        });
+        JButton btnHideOnly = SwingUiKit.makeSecondaryButton("Hide Panel");
+        btnHideOnly.addActionListener(e -> {
+            if (callbacks != null) {
+                callbacks.onHideMouseFloatingPanel();
             }
             refreshStatus();
         });
@@ -238,6 +243,7 @@ public final class MouseDashboardFrame extends JFrame {
             refreshStatus();
         });
         rowBtns.add(btnStartShow);
+        rowBtns.add(btnHideOnly);
         rowBtns.add(btnStopHide);
         rowBtns.add(btnCapture);
 
@@ -285,8 +291,8 @@ public final class MouseDashboardFrame extends JFrame {
         panel.setBackground(ThemePalette.BG_SCREEN);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        JPanel cfgCard = SwingUiKit.createCardPanel("Cursor Speed, Motion & Panel Settings");
-        JPanel cfgBody = new JPanel(new GridLayout(4, 1, 6, 8));
+        JPanel cfgCard = SwingUiKit.createCardPanel("Cursor Speed & Panel Settings");
+        JPanel cfgBody = new JPanel(new GridLayout(3, 1, 6, 8));
         cfgBody.setOpaque(false);
 
         JPanel speedRow = new JPanel(new BorderLayout(10, 0));
@@ -303,14 +309,6 @@ public final class MouseDashboardFrame extends JFrame {
         speedRow.add(SwingUiKit.makeMutedLabel("Cursor Speed:"), BorderLayout.WEST);
         speedRow.add(slSpeed, BorderLayout.CENTER);
         speedRow.add(lblSpeedVal, BorderLayout.EAST);
-
-        cbAutoGlide.setOpaque(false);
-        cbAutoGlide.setForeground(ThemePalette.TEXT_PRIMARY);
-        cbAutoGlide.addActionListener(e -> {
-            if (!syncing) {
-                mouseController.setAutoMoveEnabled(cbAutoGlide.isSelected());
-            }
-        });
 
         JPanel posRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         posRow.setOpaque(false);
@@ -339,20 +337,31 @@ public final class MouseDashboardFrame extends JFrame {
         timerRow.add(lblMouseTimerSummary);
 
         cfgBody.add(speedRow);
-        cfgBody.add(cbAutoGlide);
         cfgBody.add(timerRow);
         cfgBody.add(posRow);
         cfgCard.add(cfgBody, BorderLayout.CENTER);
 
-        JPanel secCard = SwingUiKit.createCardPanel("Shared Security & Mode Isolation");
+        JPanel secCard = SwingUiKit.createCardPanel("Security & Privacy Dashboard");
         lblSecStatus.setForeground(ThemePalette.TEXT_PRIMARY);
         lblSecStatus.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         secCard.add(lblSecStatus, BorderLayout.NORTH);
         secCard.add(SwingUiKit.makeReadOnlyNote(
                 "• Mouse Floating Mode runs independently from Gamer Mode and never inherits Gamer session timers.\n"
-                        + "• Activating Mouse Floating Mode safely stops any running Gamer Mode automation.\n"
+                        + "• Activating Mouse Floating Mode safely stops any active Gamer Mode automation.\n"
                         + "• Uses standard user-space java.awt.Robot events (zero kernel drivers, offline, Emergency Stop ready)."
         ), BorderLayout.CENTER);
+
+        JButton btnSecEmergency = SwingUiKit.makeDangerButton("EMERGENCY STOP ALL MODES");
+        holdHelper.attach(btnSecEmergency, false, () -> true, () -> {
+            if (callbacks != null) {
+                callbacks.onEmergencyStopAll();
+            }
+            refreshStatus();
+        });
+        JPanel secFooter = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 6));
+        secFooter.setOpaque(false);
+        secFooter.add(btnSecEmergency);
+        secCard.add(secFooter, BorderLayout.SOUTH);
 
         panel.add(cfgCard, BorderLayout.NORTH);
         panel.add(secCard, BorderLayout.CENTER);
@@ -410,7 +419,6 @@ public final class MouseDashboardFrame extends JFrame {
             int speed = MouseFloatingConfig.clampCursorStep(mc.cursorSpeedStepPx);
             slSpeed.setValue(speed);
             lblSpeedVal.setText(speed + " px/step");
-            cbAutoGlide.setSelected(mc.autoBounceCursor);
 
             SessionDuration.Preset p = mc.mouseSessionTimer != null
                     ? mc.mouseSessionTimer.preset

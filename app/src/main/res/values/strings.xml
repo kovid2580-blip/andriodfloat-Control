@@ -5,18 +5,19 @@
 
     <string name="mode_selection_active_fmt">Active Input Mode: %1$s</string>
     <string name="mode_card_gamer_title">Gamer Mode</string>
-    <string name="mode_card_gamer_desc">Gaming automation, movement controls and session management.</string>
+    <string name="mode_card_gamer_desc">Gaming automation, Move &amp; Jump controls, Input &amp; Frame Diagnostics, and session timer.</string>
     <string name="mode_card_gamer_cta">Open Gamer Mode</string>
     <string name="mode_card_mouse_title">Mouse Floating Mode</string>
-    <string name="mode_card_mouse_desc">Floating mouse controls, cursor movement and click operations.</string>
+    <string name="mode_card_mouse_desc">Floating mouse controller, cursor movement, clicks, scroll controls, and cursor speed settings.</string>
     <string name="mode_card_mouse_cta">Open Mouse Floating Mode</string>
 
     <string name="gamer_dashboard_title">Gamer Mode</string>
-    <string name="gamer_dashboard_subtitle">Gaming automation, targets, timers and diagnostics</string>
+    <string name="gamer_dashboard_subtitle">Move &amp; Jump automation, Input &amp; Frame Diagnostics, and session timer</string>
     <string name="mouse_dashboard_title">Mouse Floating Mode</string>
     <string name="mouse_dashboard_subtitle">Floating cursor movement, click actions and scroll controls</string>
     <string name="back_to_modes">Back to Modes</string>
     <string name="open_gamer_floating_panel">Open Gamer Floating Panel</string>
+    <string name="hide_gamer_floating_panel">Close Gamer Floating Panel</string>
     <string name="open_mouse_floating_panel">Show Floating Mouse Panel</string>
     <string name="stop_mouse_floating_panel">Stop Floating Mouse</string>
 
@@ -26,8 +27,11 @@
     <string name="gamer_action_stop">Stop</string>
     <string name="pill_move_target">Move</string>
     <string name="pill_jump_target">Jump</string>
-    <string name="pill_save_move">Save Move</string>
-    <string name="pill_save_jump">Save Jump</string>
+    <string name="pill_target">Target</string>
+    <string name="pill_save_targets">Save Target</string>
+    <string name="gamer_show_targets">Show Targets</string>
+    <string name="gamer_hide_targets">Save &amp; Hide Targets</string>
+    <string name="toast_targets_shown">Target markers visible — drag MOVE and JUMP</string>
     <string name="pill_pause">Pause</string>
     <string name="pill_resume">Resume</string>
     <string name="pill_status_paused">PAUSED</string>
@@ -35,7 +39,6 @@
     <string name="mouse_section_controls">Floating Mouse Controls</string>
     <string name="mouse_section_speed">Cursor Speed &amp; Position</string>
     <string name="mouse_speed_fmt">Cursor Step Speed: %1$d px</string>
-    <string name="mouse_cursor_pos_fmt">Virtual Cursor: (%1$d, %2$d)</string>
     <string name="mouse_panel_pos_fmt">Floating Panel: (%1$d, %2$d)</string>
     <string name="mouse_panel_pos_default">Floating Panel: Default Position</string>
     <string name="mouse_reset_panel_pos">Reset Panel Position</string>
@@ -46,7 +49,6 @@
     <string name="mouse_scroll_up">Scroll Up</string>
     <string name="mouse_scroll_down">Scroll Down</string>
     <string name="mouse_pill_badge">MOUSE</string>
-    <string name="mouse_pill_ready">READY</string>
     <string name="mouse_pill_active">ACTIVE</string>
     <string name="mouse_pill_lclick">L-Click</string>
     <string name="mouse_pill_dclick">2x</string>
@@ -55,15 +57,15 @@
     <string name="mouse_pill_scrdown">Scr ▼</string>
     <string name="mouse_pill_min">Min</string>
     <string name="mouse_pill_exp">Exp</string>
+    <string name="pill_minus">-</string>
+    <string name="pill_plus">+</string>
     <string name="mouse_pill_touchpad">Drag here to move cursor</string>
     <string name="mouse_section_timer">Optional Mouse Session Timer</string>
     <string name="mouse_timer_desc">Independent of Gamer Mode timer. Unlimited by default with no hidden timeout.</string>
     <string name="mouse_android_limitation">Note: Android AccessibilityService renders a virtual non-blocking pointer and dispatches click, double-tap, long-press (right-click context), and scroll gestures cleanly through other apps.</string>
-    <string name="notification_body_mouse_idle">Mouse Floating Mode ready</string>
-    <string name="notification_body_mouse_running">Mouse Floating Panel active</string>
 
     <string name="accessibility_service_label">FloatControl Gesture Service</string>
-    <string name="accessibility_service_description">Dispatches scheduled touch gestures for Gamer Avatar mode and best-effort Keep-Awake micro-taps, and detects foreground app switches to stop automation automatically.</string>
+    <string name="accessibility_service_description">Dispatches scheduled Move &amp; Jump touch gestures in Gamer Mode, Mouse Floating Mode click and scroll gestures, and detects foreground app switches during Gamer Mode.</string>
 
     <string name="emergency_stop_button">EMERGENCY STOP AUTOMATION</string>
     <string name="emergency_stop_triggered">Emergency Stop executed. All automation halted.</string>
@@ -73,13 +75,13 @@
     <string name="security_status_attention">Action Required</string>
 
     <string name="perm_overlay_title">Overlay Permission</string>
-    <string name="perm_overlay_desc">Required to render the floating controller pill and target markers above games.</string>
+    <string name="perm_overlay_desc">Required to render the floating controller panels and Move/Jump target markers above apps.</string>
     <string name="perm_overlay_action">Open Overlay Settings</string>
     <string name="status_granted">Granted</string>
     <string name="status_not_granted">Not Granted</string>
 
     <string name="perm_accessibility_title">Accessibility Service</string>
-    <string name="perm_accessibility_desc">Used strictly for user-requested gesture automation and foreground app change detection. Must be enabled manually in Accessibility Settings.</string>
+    <string name="perm_accessibility_desc">Used strictly for user-requested Move/Jump gestures, Mouse Floating clicks/scrolls, and Gamer foreground app checks. Must be enabled manually in Accessibility Settings.</string>
     <string name="perm_accessibility_action">Open Accessibility Settings</string>
     <string name="status_enabled">Enabled</string>
     <string name="status_disabled">Disabled</string>
@@ -87,14 +89,14 @@
 
     <string name="privacy_storage_title">Local Storage</string>
     <string name="privacy_storage_badge">Private Local</string>
-    <string name="privacy_storage_desc">All configuration is stored locally in MODE_PRIVATE storage: mode, MOVE/JUMP coordinates, optional game package, pill position, and Keystore-protected salted PIN hash. No personal data is collected.</string>
+    <string name="privacy_storage_desc">All configuration is stored locally in MODE_PRIVATE storage: Move/Jump targets, optional game package, floating panel positions, Mouse settings, and Keystore-protected salted PIN hash. No personal data is collected.</string>
 
     <string name="privacy_network_title">Network Access</string>
     <string name="privacy_network_badge_offline">Offline (No INTERNET)</string>
     <string name="privacy_network_badge_declared">INTERNET Declared</string>
     <string name="privacy_network_desc">No INTERNET permission, analytics, telemetry, advertising SDKs, or remote tracking are included.</string>
 
-    <string name="dashboard_automation_title">Automation Status</string>
+    <string name="dashboard_automation_title">Gamer Automation Status</string>
     <string name="dashboard_automation_active">Active</string>
     <string name="dashboard_automation_inactive">Inactive</string>
     <string name="dashboard_automation_detail_fmt">Mode: %1$s | Elapsed: %2$s | %3$s\nPIN: %4$s | E-Stop: Ready</string>
@@ -132,7 +134,7 @@
     <string name="diag_report_saved_fmt">Saved local report: %1$s</string>
     <string name="diag_report_failed">Unable to save diagnostic report locally.</string>
     <string name="diag_summary_fmt">Dist: %1$.1f px | Spd: %2$.1f px/s | Freq: %3$.1f Hz | Consist: %4$.0f%%\nApp Delay (min/avg/max): %5$.2f / %6$.2f / %7$.2f ms\nFloatControl UI FPS: %8$.1f (avg %9$.1f, min %10$.1f) | Frame: %11$.2f ms</string>
-    <string name="diag_limitation_note">Note: OS-to-app delay and UI FPS reflect FloatControl only; Android isolates third-party game GPU FPS.</string>
+    <string name="diag_limitation_note">Note: OS-to-app delay and UI FPS reflect FloatControl only; Android isolates third-party game GPU FPS and never boosts FPS.</string>
 
     <string name="section_appearance">Low-Distraction &amp; Local Data</string>
     <string name="low_distraction_title">Low-Distraction Mode</string>
@@ -141,7 +143,7 @@
     <string name="clear_local_data_done">Local preferences cleared.</string>
 
     <string name="section_pin_lock">Protected Settings Locked</string>
-    <string name="pin_gate_desc">Enter your 4–8 digit PIN to unlock operating mode, target package, PIN settings, and controller launch. Emergency Stop remains available without PIN.</string>
+    <string name="pin_gate_desc">Enter your 4–8 digit PIN to unlock configuration settings and controller launch. Emergency Stop remains available without PIN.</string>
     <string name="pin_input_hint">Enter PIN</string>
     <string name="pin_unlock_button">Unlock</string>
     <string name="pin_forgot_button">Forgot PIN?</string>
@@ -171,38 +173,21 @@
     <string name="pin_toast_enabled">PIN protection enabled</string>
     <string name="pin_toast_disabled">PIN protection disabled</string>
 
-    <string name="section_mode">Operating Mode</string>
-    <string name="mode_gamer_short">Gamer Avatar</string>
-    <string name="mode_awake_short">Keep-Awake</string>
-    <string name="mode_bounce_short">Random Bounce</string>
-    <string name="mode_gamer_title">Mode 1: Gamer Avatar Controller</string>
+    <string name="section_gamer_automation">Gamer Move &amp; Jump Automation</string>
+    <string name="mode_gamer_short">Gamer Mode</string>
+    <string name="mode_gamer_title">Move &amp; Jump Cycle (60s)</string>
     <string name="mode_gamer_desc">Every 60s: 500ms MOVE forward swipe (-150px Y), 150ms delay, 50ms JUMP tap. Auto-stops if foreground app changes.</string>
-    <string name="mode_keep_awake_title">Mode 2: Screen Keep-Awake / Cursor</string>
-    <string name="mode_keep_awake_desc">Applies FLAG_KEEP_SCREEN_ON while overlay is visible and sends a best-effort 10ms micro-tap at (5,5) every 30s. Does not bypass Android Doze or guarantee full device sleep prevention.</string>
-    <string name="mode_bounce_title">Mode 3: Random Bounce Movement</string>
-    <string name="mode_bounce_desc">Continuously dispatches short controlled Accessibility swipe segments along a bouncing diagonal velocity vector with collision variation. Android AccessibilityService does not expose a permanent hardware mouse cursor.</string>
 
     <string name="section_target_package">Target Game Package (Optional)</string>
     <string name="hint_target_package">e.g. com.example.game (blank = auto-detect)</string>
     <string name="save_package">Save</string>
     <string name="package_saved_toast">Target game package saved</string>
 
-    <string name="launch_controller">Launch Floating Controller</string>
     <string name="permissions_required_toast">Grant Display Over Other Apps and enable the Accessibility Service first.</string>
     <string name="overlay_launch_failed">Unable to start overlay service.</string>
     <string name="settings_open_failed">Unable to open system settings screen.</string>
 
     <string name="pill_mode_gamer">GAMER</string>
-    <string name="pill_mode_awake">AWAKE</string>
-    <string name="pill_mode_bounce">BOUNCE</string>
-    <string name="pill_bounce_off">Bounce Mode: OFF</string>
-    <string name="pill_bounce_on">Bounce Mode: ON</string>
-    <string name="pill_speed_label">Spd</string>
-    <string name="pill_random_label">Rnd</string>
-    <string name="pill_minus">-</string>
-    <string name="pill_plus">+</string>
-    <string name="pill_speed_fmt">%1$d</string>
-    <string name="pill_random_fmt">%1$d%%</string>
     <string name="pill_status_active">ACTIVE</string>
     <string name="pill_status_stopped">STOPPED</string>
     <string name="pill_timer_running_label">RUNNING</string>
@@ -210,10 +195,6 @@
     <string name="timer_zero">00:00:00</string>
     <string name="pill_start">Start</string>
     <string name="pill_stop">Stop</string>
-    <string name="pill_targets">Targets</string>
-    <string name="pill_save_targets">Save</string>
-    <string name="pill_emergency_stop">E-STOP</string>
-    <string name="pill_close">Close</string>
     <string name="pill_drag_handle">:::</string>
 
     <string name="marker_move_label">MOVE</string>
@@ -221,18 +202,14 @@
 
     <string name="toast_targets_saved">Targets saved</string>
     <string name="toast_accessibility_disconnected">Accessibility service not connected</string>
-    <string name="toast_mode2_no_targets">Keep-Awake mode uses fixed (5,5) micro-tap</string>
-    <string name="toast_mode3_no_targets">Random Bounce uses dynamic screen boundaries</string>
 
     <string name="notification_channel_name">FloatControl Overlay</string>
-    <string name="notification_channel_desc">Keeps the floating automation controller active</string>
+    <string name="notification_channel_desc">Keeps the floating controller active</string>
     <string name="notification_title">FloatControl Active</string>
     <string name="notification_body_gamer_idle">Gamer Mode ready (Stopped)</string>
     <string name="notification_body_gamer_running">Gamer Mode running (60s cycle)</string>
-    <string name="notification_body_awake_idle">Keep-Awake Mode ready (Stopped)</string>
-    <string name="notification_body_awake_running">Keep-Awake Mode active (30s micro-tap)</string>
-    <string name="notification_body_bounce_idle">Random Bounce Mode ready (Stopped)</string>
-    <string name="notification_body_bounce_running">Random Bounce Mode active</string>
+    <string name="notification_body_mouse_idle">Mouse Floating Mode ready</string>
+    <string name="notification_body_mouse_running">Mouse Floating Panel active</string>
     <string name="notification_action_emergency_stop">Emergency Stop</string>
     <string name="notification_action_stop">Close</string>
 

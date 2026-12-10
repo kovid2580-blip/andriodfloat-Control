@@ -2,7 +2,6 @@ package com.floatcontrol.desktop;
 
 import com.floatcontrol.desktop.diagnostics.DesktopDiagnosticsService;
 import com.floatcontrol.desktop.security.DesktopConfigStore;
-import com.floatcontrol.shared.configuration.FloatControlConfig;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionTimerConfig;
 
@@ -24,32 +23,28 @@ public class DesktopConfigAndDiagnosticsTest {
     public TemporaryFolder tempFolder = new TemporaryFolder();
 
     @Test
-    public void persistsValidatedConfigAndLowDistractionMode() {
+    public void persistsValidatedGamerAndMouseConfigSeparately() {
         Path cfgFile = tempFolder.getRoot().toPath().resolve("config.properties");
         DesktopConfigStore store = new DesktopConfigStore(cfgFile);
 
-        store.setSelectedMode(FloatControlConfig.MODE_KEEP_AWAKE);
-        store.setSelectedMode(FloatControlConfig.MODE_RANDOM_BOUNCE);
+        assertTrue(store.setGamerTargets(450f, 320f, 950f, 650f));
+        assertFalse(store.setGamerTargets(Float.NaN, 100f, 200f, 300f));
         store.getConfig().lowDistractionMode = true;
-        store.getConfig().bounceSpeedPx = 5000f; // clamped on save/reload
-        store.getConfig().bounceRandomness = 0.6f;
-        assertTrue(store.setCustomStartPosition(true, 450f, 320f));
-        assertFalse(store.setCustomStartPosition(true, Float.NaN, 100f));
+        store.getMouseConfig().cursorSpeedStepPx = 999; // clamped on save/reload
         store.save();
 
         DesktopConfigStore reloaded = new DesktopConfigStore(cfgFile);
-        assertEquals(FloatControlConfig.MODE_RANDOM_BOUNCE, reloaded.getConfig().selectedMode);
-        assertEquals(FloatControlConfig.MODE_KEEP_AWAKE, reloaded.getConfig().lastNonBounceMode);
+        assertEquals(450f, reloaded.getConfig().gamerMoveX, 0.01f);
+        assertEquals(650f, reloaded.getConfig().gamerJumpY, 0.01f);
         assertTrue(reloaded.getConfig().lowDistractionMode);
-        assertEquals(1600f, reloaded.getConfig().bounceSpeedPx, 0.01f);
-        assertEquals(0.6f, reloaded.getConfig().bounceRandomness, 0.01f);
-        assertTrue(reloaded.isUseCustomStartPosition());
-        assertEquals(450f, reloaded.getCustomStartX(), 0.01f);
+        assertEquals(160, reloaded.getMouseConfig().cursorSpeedStepPx);
         assertTrue(reloaded.getSessionDuration().isUnlimited());
+        assertTrue(reloaded.getMouseSessionDuration().isUnlimited());
 
         reloaded.setSessionTimerConfig(new SessionTimerConfig(SessionDuration.Preset.CUSTOM, 25));
         DesktopConfigStore reloadedTimer = new DesktopConfigStore(cfgFile);
         assertEquals(25, reloadedTimer.getSessionDuration().getMinutes());
+        assertTrue(reloadedTimer.getMouseSessionDuration().isUnlimited());
 
         reloadedTimer.clearAll();
         assertFalse(Files.exists(cfgFile));

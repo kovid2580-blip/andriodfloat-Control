@@ -31,6 +31,7 @@ import javax.swing.SwingConstants;
  * Independent always-on-top Mouse Floating Panel containing strictly mouse controls:
  * touchpad/directional cursor movement, Left/Double/Right Click, Scroll Up/Down,
  * Cursor Speed -/+, Minimize/Expand, and 5-second Hold Stop.
+ * Contains no Emergency Stop, Gamer Move/Jump, Diagnostics, Random Bounce, or Keep Awake.
  */
 public final class MouseFloatingPanel extends JFrame {
 
@@ -50,8 +51,6 @@ public final class MouseFloatingPanel extends JFrame {
         void onSpeedDelta(int deltaPx);
 
         void onToggleMinimized();
-
-        void onOpenMouseDashboard();
 
         void onStopMouse();
     }
@@ -113,12 +112,6 @@ public final class MouseFloatingPanel extends JFrame {
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         right.setOpaque(false);
-        JButton btnDash = SwingUiKit.makeCompactButton("Dash", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_SECONDARY);
-        holdHelper.attach(btnDash, true, () -> true, () -> {
-            if (actions != null) {
-                actions.onOpenMouseDashboard();
-            }
-        });
         btnMinExpand.addActionListener(e -> {
             if (actions != null) {
                 actions.onToggleMinimized();
@@ -126,7 +119,6 @@ public final class MouseFloatingPanel extends JFrame {
         });
         JLabel dragHint = new JLabel(":::");
         dragHint.setForeground(ThemePalette.TEXT_MUTED);
-        right.add(btnDash);
         right.add(btnMinExpand);
         right.add(dragHint);
 
@@ -234,7 +226,7 @@ public final class MouseFloatingPanel extends JFrame {
         lblActionStatus.setForeground(ThemePalette.ACCENT_GREEN);
         lblActionStatus.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
 
-        // Stop Floating Mouse requires 5s press-and-hold
+        // Stop Floating Mouse requires 5s continuous hold
         holdHelper.attach(btnStopMouse, true, () -> true, () -> {
             if (actions != null) {
                 actions.onStopMouse();

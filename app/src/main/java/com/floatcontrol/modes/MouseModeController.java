@@ -3,7 +3,6 @@ package com.floatcontrol.modes;
 import com.floatcontrol.automation.AutomationTimer;
 import com.floatcontrol.shared.timers.SessionDuration;
 import com.floatcontrol.shared.timers.SessionState;
-import com.floatcontrol.storage.PreferenceManager;
 
 /**
  * Independent Android Mouse Floating Mode controller.
@@ -150,7 +149,7 @@ public final class MouseModeController {
         return new AutomationTimer.StatusSnapshot(
                 true,
                 false,
-                PreferenceManager.MODE_KEEP_AWAKE,
+                2,
                 false,
                 elapsed,
                 0L,
