@@ -21,7 +21,7 @@ import com.floatcontrol.utils.HoldToConfirmTouchHelper;
 
 /**
  * Clean Gamer Floating Control Panel hosting only gaming controls:
- * Target (show/hide/save MOVE & JUMP markers), Start/Pause/Resume, Stop, Move, Jump,
+ * Target (show/hide/save MOVE & JUMP markers), Start/Pause/Resume, Stop, Close,
  * elapsed & remaining timers, and Minimize/Expand.
  * Contains no Emergency Stop, Random Bounce, Keep Awake, or mouse cursor controls.
  */
@@ -34,9 +34,7 @@ public final class GamerFloatingController {
 
         void onToggleTargets();
 
-        void onTriggerMove();
-
-        void onTriggerJump();
+        void onClosePanel();
 
         void onToggleMinimized();
     }
@@ -58,8 +56,7 @@ public final class GamerFloatingController {
     private final TextView btnStartPause;
     private final TextView btnGamerStop;
     private final TextView btnTargetSetup;
-    private final TextView btnMoveAction;
-    private final TextView btnJumpAction;
+    private final TextView btnGamerClose;
     private final HoldToConfirmTouchHelper holdHelper = new HoldToConfirmTouchHelper();
 
     private boolean attached;
@@ -87,8 +84,7 @@ public final class GamerFloatingController {
         this.btnStartPause = rootView.findViewById(R.id.btnStartPause);
         this.btnGamerStop = rootView.findViewById(R.id.btnGamerStop);
         this.btnTargetSetup = rootView.findViewById(R.id.btnTargetSetup);
-        this.btnMoveAction = rootView.findViewById(R.id.btnMoveAction);
-        this.btnJumpAction = rootView.findViewById(R.id.btnJumpAction);
+        this.btnGamerClose = rootView.findViewById(R.id.btnGamerClose);
 
         int defaultX = DeviceUtils.dpToPx(context, 16);
         int defaultY = DeviceUtils.dpToPx(context, 96);
@@ -285,15 +281,9 @@ public final class GamerFloatingController {
             }
         });
 
-        holdHelper.attach(btnMoveAction, true, () -> true, () -> {
+        holdHelper.attach(btnGamerClose, true, () -> true, () -> {
             if (callback != null) {
-                callback.onTriggerMove();
-            }
-        });
-
-        holdHelper.attach(btnJumpAction, true, () -> true, () -> {
-            if (callback != null) {
-                callback.onTriggerJump();
+                callback.onClosePanel();
             }
         });
 

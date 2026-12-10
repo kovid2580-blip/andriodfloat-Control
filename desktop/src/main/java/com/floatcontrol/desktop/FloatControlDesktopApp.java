@@ -355,13 +355,12 @@ public final class FloatControlDesktopApp {
                         }
 
                         @Override
-                        public void onTriggerMove() {
-                            modeManager.getGamerController().triggerMoveNow();
-                        }
-
-                        @Override
-                        public void onTriggerJump() {
-                            modeManager.getGamerController().triggerJumpNow();
+                        public void onClosePanel() {
+                            gamerDash.stopGamerOnly();
+                            hideTargetsAction.accept(false);
+                            if (gamerFloatRef[0] != null) {
+                                gamerFloatRef[0].setVisible(false);
+                            }
                         }
 
                         @Override

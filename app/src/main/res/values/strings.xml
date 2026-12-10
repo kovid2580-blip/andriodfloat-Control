@@ -25,8 +25,6 @@
     <string name="gamer_action_pause">Pause</string>
     <string name="gamer_action_resume">Resume</string>
     <string name="gamer_action_stop">Stop</string>
-    <string name="pill_move_target">Move</string>
-    <string name="pill_jump_target">Jump</string>
     <string name="pill_target">Target</string>
     <string name="pill_save_targets">Save Target</string>
     <string name="gamer_show_targets">Show Targets</string>
@@ -195,6 +193,7 @@
     <string name="timer_zero">00:00:00</string>
     <string name="pill_start">Start</string>
     <string name="pill_stop">Stop</string>
+    <string name="pill_close">Close</string>
     <string name="pill_drag_handle">:::</string>
 
     <string name="marker_move_label">MOVE</string>

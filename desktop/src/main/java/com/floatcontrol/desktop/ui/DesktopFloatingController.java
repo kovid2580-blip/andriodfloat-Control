@@ -28,7 +28,7 @@ import javax.swing.SwingConstants;
 
 /**
  * Clean, always-on-top Windows Gamer Floating Control Panel hosting strictly gaming controls:
- * Target (show/hide/save MOVE &amp; JUMP markers), Start/Pause/Resume, Stop, Move, Jump,
+ * Target (show/hide/save MOVE &amp; JUMP markers), Start/Pause/Resume, Stop, Close,
  * elapsed &amp; remaining session timers, and Minimize/Expand.
  * Contains no Emergency Stop, Random Bounce, Keep Awake, or mouse cursor controls.
  */
@@ -41,9 +41,7 @@ public final class DesktopFloatingController extends JFrame {
 
         void onToggleTargets();
 
-        void onTriggerMove();
-
-        void onTriggerJump();
+        void onClosePanel();
 
         void onToggleMinimized();
     }
@@ -62,8 +60,7 @@ public final class DesktopFloatingController extends JFrame {
     private final JButton btnStartPause;
     private final JButton btnStopGamer;
     private final JButton btnTargetSetup;
-    private final JButton btnMove;
-    private final JButton btnJump;
+    private final JButton btnClosePanel;
 
     private Point dragOffset;
     private boolean running;
@@ -177,10 +174,9 @@ public final class DesktopFloatingController extends JFrame {
         btnStartPause = SwingUiKit.makeCompactButton("Start", ThemePalette.ACCENT_PRIMARY, ThemePalette.TEXT_PRIMARY);
         btnStopGamer = SwingUiKit.makeCompactButton("Stop", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
         btnTargetSetup = SwingUiKit.makeCompactButton("Target", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
-        btnMove = SwingUiKit.makeCompactButton("Move", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
-        btnJump = SwingUiKit.makeCompactButton("Jump", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_PRIMARY);
+        btnClosePanel = SwingUiKit.makeCompactButton("Close", ThemePalette.BG_ELEVATED, ThemePalette.TEXT_SECONDARY);
 
-        // Start & Resume trigger immediately; Pause, Stop, Target, Move & Jump require 5s continuous hold.
+        // Start & Resume trigger immediately; Pause, Stop, Target & Close require 5s continuous hold.
         holdHelper.attach(btnStartPause, true, () -> running, () -> {
             if (actions != null) {
                 actions.onToggleStartPause();
@@ -196,22 +192,16 @@ public final class DesktopFloatingController extends JFrame {
                 actions.onToggleTargets();
             }
         });
-        holdHelper.attach(btnMove, true, () -> true, () -> {
+        holdHelper.attach(btnClosePanel, true, () -> true, () -> {
             if (actions != null) {
-                actions.onTriggerMove();
-            }
-        });
-        holdHelper.attach(btnJump, true, () -> true, () -> {
-            if (actions != null) {
-                actions.onTriggerJump();
+                actions.onClosePanel();
             }
         });
 
         controls.add(btnStartPause);
         controls.add(btnStopGamer);
         controls.add(btnTargetSetup);
-        controls.add(btnMove);
-        controls.add(btnJump);
+        controls.add(btnClosePanel);
 
         bodyContainer.add(timerBox, BorderLayout.NORTH);
         bodyContainer.add(controls, BorderLayout.SOUTH);

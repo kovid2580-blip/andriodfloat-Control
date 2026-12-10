@@ -414,37 +414,8 @@ public class OverlayService extends Service implements
     }
 
     @Override
-    public void onTriggerMove() {
-        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
-        if (accessibilityService == null || !GameAccessibilityService.isConnected()) {
-            Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Point screen = DeviceUtils.getScreenSize(this);
-        float moveX = moveMarker != null
-                ? moveMarker.getCenterScreenX()
-                : DeviceUtils.clamp(preferenceManager.getMoveX(screen.x * 0.25f), 0f, Math.max(0f, screen.x - 1f));
-        float moveY = moveMarker != null
-                ? moveMarker.getCenterScreenY()
-                : DeviceUtils.clamp(preferenceManager.getMoveY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
-        accessibilityService.dispatchSingleMove(moveX, moveY);
-    }
-
-    @Override
-    public void onTriggerJump() {
-        GameAccessibilityService accessibilityService = GameAccessibilityService.getInstance();
-        if (accessibilityService == null || !GameAccessibilityService.isConnected()) {
-            Toast.makeText(this, R.string.toast_accessibility_disconnected, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Point screen = DeviceUtils.getScreenSize(this);
-        float jumpX = jumpMarker != null
-                ? jumpMarker.getCenterScreenX()
-                : DeviceUtils.clamp(preferenceManager.getJumpX(screen.x * 0.78f), 0f, Math.max(0f, screen.x - 1f));
-        float jumpY = jumpMarker != null
-                ? jumpMarker.getCenterScreenY()
-                : DeviceUtils.clamp(preferenceManager.getJumpY(screen.y * 0.72f), 0f, Math.max(0f, screen.y - 1f));
-        accessibilityService.dispatchSingleJump(jumpX, jumpY);
+    public void onClosePanel() {
+        shutdownOverlay();
     }
 
     @Override
